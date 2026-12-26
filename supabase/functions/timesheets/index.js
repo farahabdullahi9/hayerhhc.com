@@ -754,7 +754,7 @@ var require_pdf = __commonJS({
         const sig = (s, x, y2, w, h) => {
           if (!s) return;
           if (s.typed) {
-            const fk = doc.font("script")._font.font, has = [...s.by].every((c) => fk.hasGlyphForCodePoint(c.codePointAt(0))), run = (has ? fk : doc.font("body")._font.font).layout(s.by), b = run.bbox, k2 = Math.min((w - 4) / (b.maxX - b.minX), (h - 2) / (b.maxY - b.minY), 62 / (has ? fk : doc._font.font).unitsPerEm);
+            const fk = doc.font("script")._font.font, has = [...s.by].every((c) => fk.hasGlyphForCodePoint(c.codePointAt(0))), run = (has ? fk : doc.font("body")._font.font).layout(s.by), b = run.bbox, k2 = Math.min((w - 4) / (b.maxX - b.minX), (h - 2) / (b.maxY - b.minY), 44 / (has ? fk : doc._font.font).unitsPerEm);
             doc.save().translate(x + (w - (b.maxX - b.minX) * k2) / 2 - b.minX * k2, y2 + (h + (b.maxY - b.minY) * k2) / 2 + b.minY * k2).scale(k2, -k2);
             let at = 0;
             run.glyphs.forEach((gl, n) => {
@@ -1203,7 +1203,7 @@ var require_app = __commonJS({
     var sec = require_secure();
     var makeMail = require_mail();
     var PUB = path.join(__dirname, "../public");
-    var local = () => ({ body: fs.readFileSync(PUB + "/fonts/Inter_400Regular.ttf"), bold: fs.readFileSync(PUB + "/fonts/Inter_700Bold.ttf"), script: fs.readFileSync(PUB + "/fonts/Signature_400Regular.ttf"), logo: fs.readFileSync(PUB + "/logo.png") });
+    var local = () => ({ body: fs.readFileSync(PUB + "/fonts/Inter_400Regular.ttf"), bold: fs.readFileSync(PUB + "/fonts/Inter_700Bold.ttf"), script: fs.readFileSync(PUB + "/fonts/Whisper_400Regular.ttf"), logo: fs.readFileSync(PUB + "/logo.png") });
     var Stop = class extends Error {
       constructor(status, msg, extra) {
         super(msg);
@@ -2120,7 +2120,7 @@ var require_cloud = __commonJS({
     var make = require_app();
     var makeBackup = require_backup_hosted();
     var { SQL } = require_migrate();
-    var FILES = { body: ["fonts/Inter_400Regular.ttf", "a414b48aa577ef2c62ebb135341ddeef33ee26a4f5dc9f787f93c1aab08ebb50"], bold: ["fonts/Inter_700Bold.ttf", "fbe825cbfc749317f57a1433d3905aa9d3f388732fd29b8e8a36f34845e3bc3e"], script: ["fonts/Signature_400Regular.ttf", "0cd216579c6d6db7c63558f3d7c85ea5ad03a80d65005f37fef481aafb23056a"], logo: ["logo.png", "40917337c2c2f17d4625737e4a479bf0d980c02412ca85b33de0c95ece8eaa8c"] };
+    var FILES = { body: ["fonts/Inter_400Regular.ttf", "a414b48aa577ef2c62ebb135341ddeef33ee26a4f5dc9f787f93c1aab08ebb50"], bold: ["fonts/Inter_700Bold.ttf", "fbe825cbfc749317f57a1433d3905aa9d3f388732fd29b8e8a36f34845e3bc3e"], script: ["fonts/Whisper_400Regular.ttf", "f1f415a0de888897ab638fe6a0547406ecc469901d26afd06af619ddb4c623ec"], logo: ["logo.png", "40917337c2c2f17d4625737e4a479bf0d980c02412ca85b33de0c95ece8eaa8c"] };
     module.exports = ({ pool: pool2, conf: conf2, store: store2, base, after: after2, ip: ip2, smtpUser, smtpPass, transport, log = console }) => {
       const one = async ([file, want]) => {
         const good = (b2) => c.createHash("sha256").update(b2).digest("hex") === want;
