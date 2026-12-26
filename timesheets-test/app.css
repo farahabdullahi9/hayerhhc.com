@@ -213,3 +213,4 @@ body.portal .site{display:none}body.portal main:has(.office){max-width:none;padd
 .once{margin-top:14px}.paper .t2.half thead th{padding:.1em 0;font-size:.8em;text-align:center}.paper .t2.half thead th:first-child{font-size:1em}.paper .t2.half tbody th{font-size:.9em;line-height:1.1}.paper .t2.half col:first-child{width:60%}
 .paper .t2.half tbody th{font-size:.82em}
 .times:not(:has([id^=brk])){grid-template-columns:1fr 1fr minmax(76px,auto)}@media(max-width:480px){.times:not(:has([id^=brk])){grid-template-columns:1fr 1fr}}
+#daysnote{margin:16px 0 8px}
