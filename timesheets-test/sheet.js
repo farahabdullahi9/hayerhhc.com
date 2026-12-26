@@ -78,7 +78,7 @@
   const totalMin = (type, data) => worked(data).reduce((n, i) => n + dayMin(type, data, i), 0);
   const dur = m => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
   const dec = m => (m / 60).toFixed(2);
-  const totalText = m => `${dur(m)} (${dec(m)} hours, ${m} minutes)`;
+  const totalText = m => dur(m);
   // One day of a several-day form, as its own Daily Timesheet. The signatures stay valid: they cover the day itself, not the form it was typed on.
   const oneDay = (data, i) => ({ ...empty('daily', addDays(data.start, i)), caregiver: data.caregiver, client: data.client, comments: data.comments || '', cgSig: data.cgSig, clSig: data.clSig, days: [data.days[i]] });
   // What goes in the notes box. Days with the same note share one line.

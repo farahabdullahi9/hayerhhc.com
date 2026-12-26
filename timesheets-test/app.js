@@ -160,13 +160,13 @@ function paper(s) {
     const d = D.days[0];
     return `<div class="pw"><div class="paper" role="group" aria-label="Daily timesheet as printed">${head}
     <table class="t3"><thead><tr><th>Day</th><th>Date</th><th>Clock in</th><th>Clock out</th>${S.dayBreak(d) ? '<th>Break</th>' : ''}<th>Total hours</th></tr></thead><tbody>${d.shifts.map(x => { const m = S.shiftMin(D.start, x); return `<tr><th>${S.dayName(D.start)}${fx(0) ? FX : ''}</th><td>${D.start ? S.fmtUS(D.start) : ''}</td><td>${S.fmtTime(x.in)}</td><td>${S.fmtTime(x.out)}${x.next ? ' (next day)' : ''}</td>${S.dayBreak(d) ? `<td>${x.brk ? x.brk + ' min' : 'None'}</td>` : ''}<td><b>${m ? S.dur(m) : ''}</b></td></tr>`; }).join('')}</tbody></table>
-    <div class="tot w"><span>Total hours worked</span><b>${S.dur(tot)} (${S.dec(tot)} hours, ${tot} minutes)</b></div>
+    <div class="tot w"><span>Total hours worked</span><b>${S.dur(tot)}</b></div>
     <div class="tk"><h3>Tasks Performed</h3><div>${[[0, 1], [2, 4], [3, 5]].map(c => `<div>${c.map(k => `<h4>${esc(S.GROUPS[k][0])}</h4>${S.GROUPS[k][1].map(t => `<p>${bx(d.tasks.includes(t[0]))} ${esc(t[1])}</p>`).join('')}`).join('')}</div>`).join('')}</div>${d.tasks.includes('other') ? `<p>Other: ${esc(d.other)}</p>` : ''}</div>${notes}
     <div class="ps">${[['HHA / Caregiver signature', D.cgSig], ['Client signature', D.clSig]].map(([n, x]) => `<div><b>${n}</b><div class="sv">${ink(x)}</div><b>${x ? signer(x) : typedIn ? 'Not signed' : '&nbsp;'}</b>${x && fx(0) ? '<br>Signed before the office correction' : ''}</div>`).join('')}</div>${end}</div></div>`;
   }
   return `<div class="pw"><div class="paper" role="group" aria-label="Weekly timesheet as printed">${head}
   <table class="t1"><colgroup><col><col><col><col><col><col></colgroup><thead><tr><th>Day</th><th>Date</th><th>Clock in / Clock out</th><th>Total hours</th><th>HHA / Caregiver signature</th><th>Client signature</th></tr></thead><tbody>${S.DAYS.map((_, i) => { const n = S.slotName(T, D, i), d = D.days[i], m = S.dayMin(T, D, i); return d.on ? `<tr><th>${n}${fx(i) ? FX : ''}</th><td>${S.fmtUS(S.dateOf(T, D, i))}</td><td>${d.shifts.map(x => (x.in && x.out ? `${S.fmtTime(x.in)} to ${S.fmtTime(x.out)}${x.next ? ' +1' : ''}` : '')).join('<br>')}</td><td><b>${m ? S.dur(m) : ''}</b>${S.dayBreak(d) ? `<br>${S.dayBreak(d)} min break` : ''}</td>${[[d.cgSig, D.cgSig], [d.clSig, D.clSig]].map(([x, g]) => `<td class="es">${x ? ink(g) : typedIn ? 'Not signed' : ''}</td>`).join('')}</tr>` : `<tr class="off"><th>${n}</th><td></td><td></td><td></td><td></td><td></td></tr>`; }).join('')}</tbody></table>
-  <div class="tot"><span>Weekly total hours</span><b>${S.dur(tot)} (${S.dec(tot)} hours, ${tot} minutes)</b></div>
+  <div class="tot"><span>Weekly total hours</span><b>${S.dur(tot)}</b></div>
   <div class="t2 half">${[[0, 1, 4], [2, 3, 5]].map((gs, side) => `<table class="t2"><colgroup><col><col><col><col><col><col><col><col></colgroup><thead><tr><th>${side ? '' : 'Tasks Performed'}</th>${S.DAYS.map((_, i) => `<th>${S.slotName(T, D, i).slice(0, 3)}</th>`).join('')}</tr></thead><tbody>${gs.map(k => S.GROUPS[k]).map(g => `<tr class="g"><th colspan="8">${esc(g[0])}</th></tr>${g[1].map(t => `<tr><th>${esc(t[1])}</th>${D.days.map(d => `<td>${d.on ? bx(d.tasks.includes(t[0])) : ''}</td>`).join('')}</tr>`).join('')}`).join('')}</tbody></table>`).join('')}</div>${notes}
   <div class="ps one">${[['HHA / Caregiver signature', D.cgSig], ['Client signature', D.clSig]].map(([n, x]) => `<div><b>${n}</b><div class="sv">${ink(x)}</div>${x ? signer(x) : typedIn ? 'Not signed' : '&nbsp;'}</div>`).join('')}</div>${end}</div></div>`;
 }
@@ -324,7 +324,7 @@ function update() {
   if (openDay >= 0 && D.days[openDay].on) D.days[openDay].shifts.forEach((s, k) => { const e = $((once ? '#dhr' : '#hr') + k); if (e) e.textContent = S.dur(S.shiftMin(S.dateOf(T, D, openDay) || '2026-01-05', s)); });
   if (once) same.shifts.forEach((s, k) => { const e = $('#hr' + k); if (e) e.textContent = S.dur(S.shiftMin(S.dateOf(T, D, S.worked(D)[0] ?? 0) || '2026-01-05', s)); });
   if (T === 'weekly') S.worked(D).forEach(i => { $('#ds' + i).innerHTML = `${once && !noTimes(D.days[i]) ? `<span class="sm mid">${D.days[i].shifts.map(S.shiftText).join(', ')}${follows(i) ? '' : ' (changed)'}</span>` : ''}<b class="num">${S.dur(S.dayMin(T, D, i))}</b>${filled(i) ? (D.days[i].cgSig && D.days[i].clSig ? '<span class="tag ok">Signed</span>' : '<span class="tag">Ready to sign</span>') : '<span class="tag warn">Not finished</span>'}`; });
-  const t = S.totalMin(T, D); $('#total').textContent = `${S.dur(t)} (${t} minutes)`;
+  const t = S.totalMin(T, D); $('#total').textContent = S.dur(t);
   const w = $('#wk'); if (w) w.textContent = `The week’s notes share one page: ${S.weekText(D)} of ${S.MAX.week} characters used.`;
   $('#live').innerHTML = paper(printed()); errors();
 }
@@ -399,7 +399,7 @@ function signDialog(field, days) {
     <div id="tw" class="stack" hidden><label class="f">Type your full legal name ${req}<input id="ty" maxlength="${S.MAX.name}" autocomplete="off" autocapitalize="words" spellcheck="false"></label><div class="typed" id="tp" aria-live="polite"></div><div class="row sp"><p class="mid sm">Typing your full legal name here is your electronic signature.</p><button type="button" class="btn sm" id="tc">Clear and retype</button></div></div>
     <p class="mid">Printed name: <b id="pn"></b></p><p class="note bad" id="se" role="alert" hidden></p>
     <div class="row end stick"><button type="button" class="btn" id="sx">Cancel</button><button type="button" class="btn go" id="so">Accept signature</button></div></form>`;
-  dlg.classList.add('wideD'); dlg.showModal(); if (document.fonts) document.fonts.load('40px "Great Vibes"').catch(() => {});
+  dlg.classList.add('wideD'); dlg.showModal(); if (document.fonts) document.fonts.load('40px "Hayer Signature Hand"').catch(() => {});
   const cv = dlg.querySelector('canvas'), g = cv.getContext('2d'), sel = $('#sw'), role = () => (sel ? sel.value : 'caregiver'), by = () => (role() === 'representative' ? $('#st').value.trim() : (client ? D.client : D.caregiver).trim());
   // Units are thousandths of the pad's longer side. If the pad changes shape (a phone turned sideways), the drawing shrinks to stay in view.
   const most = n => Math.max(1, ...lines.flatMap(l => l.filter((_, q) => q % 2 === n))), unit = () => Math.min(Math.max(cv.clientWidth, cv.clientHeight) / 1000, ...(lines.length ? [cv.clientWidth / most(0), cv.clientHeight / most(1)] : []));
