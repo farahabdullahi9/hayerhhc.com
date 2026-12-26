@@ -1000,7 +1000,8 @@ var require_secure = __commonJS({
     };
     exports2.checkPassword = async (pw, stored) => {
       const [s, h] = stored.split(":");
-      return c.timingSafeEqual(await scrypt(pw, Buffer.from(s, "hex")), Buffer.from(h, "hex"));
+      const want = Buffer.from(h || "", "hex"), got = await scrypt(pw, Buffer.from(s, "hex"));
+      return want.length === got.length && c.timingSafeEqual(got, want);
     };
     exports2.token = () => c.randomBytes(32).toString("base64url");
     exports2.sha = (s) => c.createHash("sha256").update(s).digest("hex");
