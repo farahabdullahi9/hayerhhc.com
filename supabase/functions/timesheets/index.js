@@ -153,7 +153,10 @@ var require_sheet = __commonJS({
       const STATEMENT = "By signing this form, you acknowledge that all marked services have been rendered.";
       const MAX = { notes: 1500, comments: 600, break: 720, concern: 1e3, name: 80, other: 160, shifts: 4, points: 6e3, week: 1200 };
       const said = (data) => (data.comments || "").trim();
-      const weekText = (data) => data.days.reduce((n, d) => n + (d.on ? d.notes.trim().length + d.concernText.trim().length : 0), said(data).length);
+      const weekText = (data) => {
+        const days = data.days.filter((d) => d.on);
+        return [...new Set(days.map((d) => d.notes.trim()))].reduce((n, t) => n + t.length, 0) + days.reduce((n, d) => n + d.concernText.trim().length, said(data).length);
+      };
       const addDays = (d, n) => {
         const x = /* @__PURE__ */ new Date(d + "T00:00:00Z");
         x.setUTCDate(x.getUTCDate() + n);
@@ -212,6 +215,22 @@ var require_sheet = __commonJS({
       const dur = (m) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
       const dec = (m) => (m / 60).toFixed(2);
       const totalText = (m) => `${dur(m)} (${dec(m)} hours, ${m} minutes)`;
+      const oneDay = (data, i) => ({ ...empty("daily", addDays(data.start, i)), caregiver: data.caregiver, client: data.client, comments: data.comments || "", cgSig: data.cgSig, clSig: data.clSig, days: [data.days[i]] });
+      const noteLines = (type, data) => {
+        const one = (v) => v.trim().replace(/\s+/g, " "), out = [], on = worked(data);
+        on.forEach((i) => {
+          const d = data.days[i], n = type === "daily" ? "Notes" : slotName(type, data, i), t = [type === "weekly" && d.tasks.includes("other") ? "Other task: " + one(d.other) + "." : "", one(d.notes)].filter(Boolean).join(" "), same = t && out.find((x) => x.t === t && !x.c);
+          if (same) same.n.push(n);
+          else if (t) out.push({ n: [n], t });
+          if (d.concerns.length) out.push({ n: [type === "daily" ? "" : n].filter(Boolean), t: `CONCERN REPORTED. ${d.concerns.join(", ")}: ${one(d.concernText)}`, c: true });
+        });
+        if (said(data)) out.push({ n: ["Additional comments"], t: one(said(data)) });
+        return out.map((x) => ({ ...x, n: x.n.length > 1 && x.n.length === on.length ? "All days" : x.n.length > 2 ? x.n.map((v) => v.slice(0, 3)).join(", ") : x.n.join(", ") }));
+      };
+      const signedAt = (data, f) => {
+        const l = worked(data).map((i) => data.days[i][f]).filter(Boolean).map((x) => x.at).filter(Boolean).sort(), a = l[0] || data[f] && data[f].at, z = l[l.length - 1] || a;
+        return !a ? "" : fmtStamp(a) === fmtStamp(z) ? fmtStamp(a) : local(Date.parse(a)).date === local(Date.parse(z)).date ? `${fmtStamp(a).replace(" ET", "")} to ${fmtTime(local(Date.parse(z)).time)} ET` : `${fmtStamp(a)} to ${fmtStamp(z)}`;
+      };
       const spans = (type, data) => worked(data).flatMap((i) => data.days[i].shifts.map((s) => span(dateOf(type, data, i), s)).filter(Boolean));
       const overlap = (a, b) => a.some((x) => b.some((y) => x[0] < y[1] && y[0] < x[1]));
       const datesText = (type, data) => !data.start ? "" : type === "daily" || !data.end ? fmtUS(data.start) : `${fmtUS(data.start)} to ${fmtUS(data.end)}`;
@@ -676,6 +695,9 @@ var require_sheet = __commonJS({
         flagOverlaps,
         tracker,
         said,
+        oneDay,
+        noteLines,
+        signedAt,
         dayBreak,
         summary,
         listed,
@@ -720,12 +742,12 @@ var require_pdf = __commonJS({
       function draw(doc, rec, logo) {
         const { type, data } = rec, L = 36, R = 576, W = R - L, weekly = type === "weekly", on = S.worked(data);
         const f = (b, size, color) => doc.font(b ? "bold" : "body").fontSize(size).fillColor(color || INK);
-        const text = (s, x, y2, w, o) => doc.text(s, x, y2, Object.assign({ width: w, lineBreak: false }, o));
-        const fit = (s, x, y2, w, b, size, o, color) => {
+        const text = (s, x, y2, w, o2) => doc.text(s, x, y2, Object.assign({ width: w, lineBreak: false }, o2));
+        const fit = (s, x, y2, w, b, size, o2, color) => {
           let z = size;
           f(b, z, color);
           while (z > 3.8 && doc.widthOfString(s) > w) f(b, z -= 0.25, color);
-          text(s, x, y2 + (size - z) / 2, w + 2, o);
+          text(s, x, y2 + (size - z) / 2, w + 2, o2);
         };
         const hl = (y2, x1, x2, lw) => doc.moveTo(x1, y2).lineTo(x2, y2).lineWidth(lw || 0.6).strokeColor(LINE).stroke();
         const vl = (x, y1, y2) => doc.moveTo(x, y1).lineTo(x, y2).lineWidth(0.6).strokeColor(LINE).stroke();
@@ -757,25 +779,65 @@ var require_pdf = __commonJS({
         const signer = (s) => !s ? "Not signed" : `${s.by}${s.role === "representative" ? " (authorized representative)" : ""}`;
         const fixed = (i) => !!rec.office && S.altered(type, data, i), RED = "#9a1c13";
         const typedIn = rec.entered, officeNote = (yy) => {
-          const any = on.some(fixed), o = rec.office || typedIn;
+          const any = on.some(fixed), o2 = rec.office || typedIn;
           doc.roundedRect(L, yy, W, 24, 4).lineWidth(1).strokeColor(RED).stroke();
-          fit(typedIn ? `Entered by the office: ${typedIn.by}, ${S.fmtStamp(typedIn.at)}. Not signed electronically.${rec.office ? ` Corrected by ${o.by}, ${S.fmtStamp(o.at)}.` : ""}` : `Corrected by the office: ${o.by}, ${S.fmtStamp(o.at)}. ${any ? weekly ? "Days marked “Corrected” were changed after signing. Their signatures are the originals." : "This timesheet was changed after signing. Its signatures are the originals." : "Every day matches what was signed."}`, L + 6, yy + 3, W - 14, true, 7.4, {}, RED);
-          fit(`Reason: ${o.reason.replace(/\s+/g, " ")}`, L + 6, yy + 13, W - 14, false, 7.4);
+          fit(typedIn ? `Entered by the office: ${typedIn.by}, ${S.fmtStamp(typedIn.at)}. Not signed electronically.${rec.office ? ` Corrected by ${o2.by}, ${S.fmtStamp(o2.at)}.` : ""}` : `Corrected by the office: ${o2.by}, ${S.fmtStamp(o2.at)}. ${any ? weekly ? "Days marked “Corrected” were changed after signing. Their signatures are the originals." : "This timesheet was changed after signing. Its signatures are the originals." : "Every day matches what was signed."}`, L + 6, yy + 3, W - 14, true, 7.4, {}, RED);
+          fit(`Reason: ${o2.reason.replace(/\s+/g, " ")}`, L + 6, yy + 13, W - 14, false, 7.4);
         };
-        let page = 1, y;
-        const foot = () => {
-          const st = `${typedIn ? "Entered by the office" : rec.local ? "Completed and signed electronically" : "Submitted electronically"} ${S.fmtStamp(rec.submittedAt)}  |  ${rec.local ? "Form ID" : "Submission ID"} ${rec.no}${rec.version > 1 ? `  |  Revised version ${rec.version}` : ""}`;
-          fit(`${rec.demo ? "DEMO, sample data  |  " : ""}${st}  |  Page ${page}`, L, 770, W, false, 6.8, { align: "center" }, "#4a5160");
+        let y;
+        if (rec.demo) fit("DEMO, sample data", L, 776, W, false, 6.8, { align: "center" }, "#4a5160");
+        const items = S.noteLines(type, data), o = { width: W - 16, lineGap: 0 }, head = (v) => v.n ? v.n + ": " : "";
+        const flow = (top, size, joined, go) => {
+          let yy = top + 17;
+          if (joined) {
+            f(true, size);
+            const h = doc.heightOfString(items.map((v) => head(v) + v.t).join("   "), o);
+            if (go) items.forEach((v, i) => {
+              const x = i ? [] : [L + 8, yy], last = i === items.length - 1;
+              f(true, size, v.c ? RED : NAVY);
+              if (v.n) doc.text(head(v), ...x, { ...o, continued: true });
+              f(!!v.c, size, v.c ? RED : INK);
+              doc.text(v.t + (last ? "" : "   "), ...v.n ? [] : x, { ...o, continued: !last });
+            });
+            return yy + h + 3 - top;
+          }
+          items.forEach((v) => {
+            f(true, size, v.c ? RED : NAVY);
+            const h = doc.heightOfString(head(v) + v.t, o);
+            if (go) {
+              if (v.n) {
+                doc.text(head(v), L + 8, yy, { ...o, continued: true });
+                f(!!v.c, size, v.c ? RED : INK);
+                doc.text(v.t, o);
+              } else doc.text(v.t, L + 8, yy, o);
+            }
+            yy += h + size * 0.3;
+          });
+          return yy + 3 - top;
         };
-        const next = (title) => {
-          doc.addPage();
-          page++;
-          foot();
-          f(true, 14);
-          text(title, L, 34, W);
-          fit(`${data.client}  |  ${data.caregiver}  |  ${S.datesText(type, data)}`, L, 53, W, false, 9);
-          hl(70, L, R, 1.2);
-          y = 80;
+        const need = (size) => items.length ? flow(0, size, true) : 30;
+        const notesBox = (top, least, most) => {
+          let size = 8.6, joined = false, h = items.length ? flow(top, size, false) : 30;
+          while (h > most && size > 7.4) h = flow(top, size -= 0.2, false);
+          if (h > most) {
+            joined = true;
+            size = 8.6;
+            do
+              h = flow(top, size, true);
+            while (h > most && (size -= 0.1) > 3.6);
+          }
+          h = Math.max(least, Math.min(most, h));
+          doc.save().roundedRect(L, top, W, h, 5).clip().rect(L, top, W, 14).fill(TINT).restore();
+          f(true, 8.6);
+          text("Daily Notes and Concerns", L + 8, top + 2.5, W);
+          if (items.length) flow(top, size, joined, true);
+          else {
+            f(false, 8, "#4a5160");
+            text("No notes or concerns entered.", L + 8, top + 18, W);
+          }
+          rec.noteSize = size;
+          doc.roundedRect(L, top, W, h, 5).lineWidth(1.3).strokeColor(INK).stroke();
+          return top + h;
         };
         if (logo) doc.image(logo, L, 32, { width: 168 });
         f(true, 19);
@@ -786,7 +848,6 @@ var require_pdf = __commonJS({
         text("13426 Cedar Rd, Cleveland Heights, OH 44118", 330, 63, R - 330, { align: "right" });
         text("Phone: 216-290-6800  •  Fax: 216-290-6900", 330, 75, R - 330, { align: "right" });
         doc.moveTo(L, 93).lineTo(R, 93).lineWidth(1.4).strokeColor("#14304f").stroke();
-        foot();
         const line = (label, v, x, yy, x2) => {
           f(true, 9.6);
           text(label, x, yy, 150);
@@ -796,7 +857,7 @@ var require_pdf = __commonJS({
         };
         line("HHA / Caregiver name", data.caregiver, L, 104, 312);
         line("Client name", data.client, 324, 104, R);
-        fit(`${weekly ? "Week" : "Service date"}: ${S.datesText(type, data)}     ${rec.local ? "Form" : "Submission"} ID: ${rec.no}${rec.version > 1 ? `     Revised version ${rec.version}` : ""}`, L, 123, W, false, 8.4);
+        fit(`${weekly ? "Week" : "Service date"}: ${S.datesText(type, data)}${rec.version > 1 ? `     Revised version ${rec.version}` : ""}`, L, 123, W, false, 8.4);
         y = 138;
         if (weekly) {
           const X = [L, 98, 152, 250, 312, 444, R], hh = 17, lh = (i) => data.days[i].shifts.length > 2 ? 7.3 : 8.4, rh = (i) => Math.max(25, 4 + lh(i) * data.days[i].shifts.length), top = y - 4, stamp = (v) => {
@@ -826,17 +887,12 @@ var require_pdf = __commonJS({
               f(true, 8.2);
               text(S.dur(m), X[3], y + h / 2 - 9, X[4] - X[3], { align: "center" });
               fit(S.dec(m) + (S.dayBreak(d) ? `, ${S.dayBreak(d)} min break` : ""), X[3] + 1, y + h / 2 + 1, X[4] - X[3] - 4, false, 7, { align: "center" });
-              [[d.cgSig, 4], [d.clSig, 5]].forEach(([s, c]) => {
-                if (!s) {
-                  if (typedIn) {
-                    f(false, 7.4, "#4a5160");
-                    text("Not signed", X[c], y + h / 2 - 4, X[c + 1] - X[c], { align: "center" });
-                  }
-                  return;
+              [[d.cgSig, data.cgSig, 4], [d.clSig, data.clSig, 5]].forEach(([signed, s, c]) => {
+                if (signed && s) sig(s, X[c] + 6, y + 2, X[c + 1] - X[c] - 12, h - 4);
+                else if (typedIn) {
+                  f(false, 7.4, "#4a5160");
+                  text("Not signed", X[c], y + h / 2 - 4, X[c + 1] - X[c], { align: "center" });
                 }
-                const w = X[c + 1] - X[c] - 6;
-                fit(`E-signed: ${s.by}${s.role === "representative" ? " (rep.)" : ""}`, X[c] + 3, y + h / 2 - 9, w, true, 7.4, { align: "center" }, NAVY);
-                fit(`${stamp(s.at || rec.submittedAt)}${fixed(i) ? ", before correction" : ""}`, X[c] + 3, y + h / 2 + 1, w, false, 7, { align: "center" }, "#3b4454");
               });
             }
             y += h;
@@ -850,96 +906,61 @@ var require_pdf = __commonJS({
           text("Weekly total", L, y + 3.5, X[3] - L - 8, { align: "right" });
           fit(S.totalText(S.totalMin(type, data)), X[3] + 6, y + 3.5, R - X[3] - 12, true, 9.4);
           y += 22;
-          const M = 334, ty = y, rows = S.GROUPS.length + S.TASK_IDS.length, base = rec.office || typedIn ? 700 : 727, sh = Math.max(40, Math.min(92, base - 20 - ty - rows * 10.4)), floor = base - sh - 4, kh = Math.min(12.4, (floor - ty - 16) / rows), tb = ty + 16 + rows * kh, cw = 17, tx = (i) => M - 7 * cw + i * cw, z = Math.min(7.8, kh * 0.69), k8 = Math.min(1, (kh - 1.6) / 8);
-          doc.save().roundedRect(L, ty, M - L, tb - ty, 5).clip().rect(L, ty, M - L, 16).fill(TINT);
-          let gy = ty + 16;
-          S.GROUPS.forEach((g) => {
-            doc.rect(L, gy, M - L, kh).fill(TINT);
-            gy += (g[1].length + 1) * kh;
-          });
-          doc.restore();
-          f(true, 9);
-          text("Tasks Performed", L + 7, ty + 3, 160);
-          S.DAYS.forEach((_, i) => {
-            f(true, 7, data.days[i].on ? INK : "#7b8494");
-            text(S.slotName(type, data, i).slice(0, 3), tx(i), ty + 4.5, cw, { align: "center" });
-          });
-          y = ty + 16;
-          S.GROUPS.forEach((g) => {
-            hl(y, L, M);
-            f(true, z - 0.4, NAVY);
-            text(g[0].toUpperCase(), L + 7, y + kh / 2 - z * 0.6, 200);
-            y += kh;
-            g[1].forEach((t) => {
-              hl(y, L, M, 0.4);
-              fit(t[0] === "other" ? "Other (described in the notes)" : t[1], L + 7, y + kh / 2 - z * 0.62, tx(0) - L - 10, false, z);
-              S.DAYS.forEach((_, i) => {
-                vl(tx(i), y, y + kh);
-                if (data.days[i].on) {
-                  doc.save().translate(tx(i) + cw / 2 - 4 * k8, y + kh / 2 - 4 * k8).scale(k8);
-                  tick(0, 0, data.days[i].tasks.includes(t[0]));
-                  doc.restore();
-                }
+          const ty = y, H2 = W / 2, halves = [[0, 1, 4], [2, 3, 5]], base = rec.office || typedIn ? 712 : 740, room = base - ty, long = need(6.6), kh = Math.min(12.4, Math.max(8.4, (room - 16 - 9 - Math.max(58, 46 + long)) / 14)), tb = ty + 16 + 14 * kh, cw = 14.5, z = Math.min(7.8, kh * 0.66), k8 = Math.min(1, (kh - 1.6) / 8);
+          doc.save().roundedRect(L, ty, W, tb - ty, 5).clip().rect(L, ty, W, 16).fill(TINT).restore();
+          halves.forEach((gs, side) => {
+            const x0 = L + side * H2, x1 = x0 + H2, tx = (i) => x1 - 7 * cw + i * cw;
+            let yy = ty + 16;
+            if (!side) {
+              f(true, 9);
+              text("Tasks Performed", L + 7, ty + 3, 150);
+            }
+            S.DAYS.forEach((_, i) => {
+              f(true, 6.4, data.days[i].on ? INK : "#7b8494");
+              text(S.slotName(type, data, i).slice(0, 3), tx(i), ty + 5, cw, { align: "center" });
+            });
+            gs.map((k) => S.GROUPS[k]).forEach((g) => {
+              doc.rect(x0 + 0.7, yy, H2 - 1.4, kh).fill(TINT);
+              hl(yy, x0, x1);
+              f(true, z - 0.4, NAVY);
+              text(g[0].toUpperCase(), x0 + 7, yy + kh / 2 - z * 0.6, 200);
+              yy += kh;
+              g[1].forEach((t) => {
+                hl(yy, x0, x1, 0.4);
+                fit(t[0] === "other" ? "Other (described in the notes)" : t[1], x0 + 7, yy + kh / 2 - z * 0.62, tx(0) - x0 - 11, false, z);
+                S.DAYS.forEach((_, i) => {
+                  vl(tx(i), yy, yy + kh);
+                  if (data.days[i].on) {
+                    doc.save().translate(tx(i) + cw / 2 - 4 * k8, yy + kh / 2 - 4 * k8).scale(k8);
+                    tick(0, 0, data.days[i].tasks.includes(t[0]));
+                    doc.restore();
+                  }
+                });
+                yy += kh;
               });
-              y += kh;
             });
           });
-          doc.roundedRect(L, ty, M - L, tb - ty, 5).lineWidth(1.3).strokeColor(INK).stroke();
-          const NX = M + 7, NW = R - NX, one = (v) => v.trim().replace(/\s+/g, " "), items = on.map((i) => {
-            const d = data.days[i];
-            return { n: S.slotName(type, data, i), t: [d.tasks.includes("other") ? "Other task: " + one(d.other) + "." : "", one(d.notes)].filter(Boolean).join(" "), c: d.concerns.length ? `CONCERN REPORTED. ${d.concerns.join(", ")}: ${one(d.concernText)}` : "" };
-          }).filter((v) => v.t || v.c).concat(S.said(data) ? [{ n: "Additional comments", t: one(S.said(data)), c: "" }] : []);
-          doc.save().roundedRect(NX, ty, NW, tb - ty, 5).clip().rect(NX, ty, NW, 16).fill(TINT).restore();
-          f(true, 9);
-          text("Daily Notes and Concerns", NX + 7, ty + 3, NW);
-          const o = { width: NW - 14, lineGap: 0 }, run = (size2, go) => {
-            let yy = ty + 20;
-            const put = (b, v, c) => {
-              f(b, size2, c);
-              if (go) doc.text(v, NX + 7, yy, o);
-              yy += doc.heightOfString(v, o);
-            };
-            items.forEach((v) => {
-              put(true, v.n, NAVY);
-              if (v.t) put(false, v.t);
-              if (v.c) put(true, v.c, "#9a1c13");
-              yy += size2 * 0.4;
-            });
-            return yy;
-          };
-          let size = 8.6;
-          while (size > 3.4 && run(size) > tb - 2) size -= 0.1;
-          if (items.length) run(size, true);
-          else {
-            f(false, 8.2, "#4a5160");
-            text("No notes or concerns entered.", NX + 7, ty + 22, NW - 14);
-          }
-          rec.noteSize = size;
-          doc.roundedRect(NX, ty, NW, tb - ty, 5).lineWidth(1.3).strokeColor(INK).stroke();
-          y = tb + 5;
-          const sw = (W - 8) / 2, big = sh >= 60;
-          [["HHA / Caregiver signature", data.cgSig], ["Client signature", data.clSig]].forEach(([n, s], k) => {
-            const x = L + k * (sw + 8), when = s && (s.typed ? "Typed " : "Drawn ") + S.fmtStamp(s.at || rec.submittedAt);
+          vl(L + H2, ty, tb);
+          box(ty, tb);
+          const left = base - tb - 9, nb = notesBox(tb + 4, 34, Math.max(40, left - (long > left - 58 ? 46 : 58))), sh = Math.min(92, base - nb - 5);
+          y = nb + 5;
+          const sw = (W - 8) / 2;
+          [["HHA / Caregiver signature", data.cgSig, "cgSig"], ["Client signature", data.clSig, "clSig"]].forEach(([n, s, k2], k) => {
+            const x = L + k * (sw + 8);
             doc.roundedRect(x, y, sw, sh, 5).lineWidth(1.3).strokeColor(INK).stroke();
             f(true, 7.8);
             text(n, x + 7, y + 5, 120);
             if (!s) {
               if (typedIn) {
                 f(false, 8.4, "#4a5160");
-                text("Not signed electronically", x, y + sh / 2 - 2, sw, { align: "center" });
+                text("Not signed", x, y + sh / 2 - 2, sw, { align: "center" });
               }
               return;
             }
-            if (big) {
-              sig(s, x + 8, y + 16, sw - 16, sh - 32);
-              doc.moveTo(x + 8, y + sh - 14).lineTo(x + sw - 8, y + sh - 14).lineWidth(0.6).strokeColor("#8b94a3").stroke();
-              fit(signer(s), x + 8, y + sh - 11.5, sw / 2 - 10, true, 7.4);
-              fit(when, x + sw / 2, y + sh - 11, sw / 2 - 8, false, 6.8, { align: "right" }, "#4a5160");
-            } else {
-              fit(signer(s), x + 7, y + 16, 124, false, 7.4);
-              fit(when, x + 7, y + 27, 124, false, 6.6, {}, "#4a5160");
-              sig(s, x + 134, y + 3, sw - 140, sh - 6);
-            }
+            sig(s, x + 8, y + 15, sw - 16, sh - 31);
+            doc.moveTo(x + 8, y + sh - 14).lineTo(x + sw - 8, y + sh - 14).lineWidth(0.6).strokeColor("#8b94a3").stroke();
+            fit(signer(s), x + 8, y + sh - 11.5, sw * 0.42, true, 7.4);
+            fit("Signed " + S.signedAt(data, k2), x + sw * 0.45, y + sh - 11, sw * 0.55 - 8, false, 6.8, { align: "right" }, "#4a5160");
           });
           y += sh + 4;
           if (rec.office || typedIn) {
@@ -991,95 +1012,40 @@ var require_pdf = __commonJS({
           });
           if (d.tasks.includes("other")) {
             f(false, 9);
-            const o = "Other: " + d.other.trim();
-            doc.text(o, L + 8, ym, { width: W - 16 });
+            const o2 = "Other: " + d.other.trim();
+            doc.text(o2, L + 8, ym, { width: W - 16 });
             ym = doc.y + 4;
           }
           box(ty, ym + 2);
-          y = ym + 12;
-          if (y + (rec.office || typedIn ? 170 : 138) > 700) next("Signatures");
+          y = ym + 6;
+          const room = 776 - y - (rec.office || typedIn ? 84 : 58), sg = need(7) > room - 128 ? 84 : 128;
+          y = notesBox(y, 36, room - sg) + 6;
           const half = (W - 14) / 2;
           [["HHA / Caregiver signature", data.cgSig, d.cgSig], ["Client signature", data.clSig, d.clSig]].forEach(([n, s, on1], k) => {
             const x = L + k * (half + 14);
-            doc.roundedRect(x, y, half, 128, 5).lineWidth(1.2).strokeColor(INK).stroke();
+            doc.roundedRect(x, y, half, sg, 5).lineWidth(1.2).strokeColor(INK).stroke();
             f(true, 9);
             text(n, x + 8, y + 6, half);
-            sig(s, x + 10, y + 18, half - 20, 78);
-            hl(y + 98, x + 8, x + half - 8);
-            fit(signer(s), x + 8, y + 102, half - 16, true, 9.2);
+            sig(s, x + 10, y + 18, half - 20, sg - 50);
+            hl(y + sg - 30, x + 8, x + half - 8);
+            fit(signer(s), x + 8, y + sg - 26, half - 16, true, 9.2);
             if (s) {
               f(false, 7.6, "#4a5160");
-              text("Signed " + S.fmtStamp(on1 && on1.at || s.at || rec.submittedAt || Date.now()) + (fixed(0) ? ", before the office correction" : ""), x + 8, y + 115, half);
+              text("Signed " + S.fmtStamp(on1 && on1.at || s.at || rec.submittedAt || Date.now()) + (fixed(0) ? ", before the office correction" : ""), x + 8, y + sg - 13, half);
             }
           });
-          y += 138;
+          y += sg + 10;
           if (rec.office || typedIn) {
             officeNote(y - 4);
             y += 26;
           }
         }
-        fit(S.STATEMENT + (weekly && !typedIn ? " Each person gave one signature and signed electronically for each day shown, at the time shown." : ""), L, y, W, true, 7.8, { align: "center" });
+        fit(S.STATEMENT + (weekly && !typedIn ? " Each person gave one signature and confirmed it for each day shown." : ""), L, y, W, true, 7.8, { align: "center" });
         y += weekly ? 10 : 14;
         S.NOTICES.forEach((n, i) => {
           fit("•  " + n, L + 4, y, W - 8, i === 1, 6.9);
           y += 8.6;
         });
-        y += 8;
-        if (weekly) return;
-        const notes = on.filter((i) => {
-          const d = data.days[i];
-          return d.notes.trim() || d.concerns.length;
-        });
-        if (notes.length) {
-          const title = "Daily Notes and Concerns";
-          if (y > 690) next(title);
-          else {
-            f(true, 11);
-            text(title, L, y, W);
-            y += 18;
-          }
-          notes.forEach((i) => {
-            const d = data.days[i], body = d.notes.trim(), con = d.concerns.length ? `CONCERN REPORTED. ${d.concerns.join(", ")}: ${d.concernText.trim()}` : "", o = { width: W - 10 };
-            f(false, 9);
-            let h = 15 + (body ? doc.heightOfString(body, o) + 6 : 0);
-            if (con) {
-              f(true, 9);
-              h += doc.heightOfString(con, { width: W - 22 }) + 14;
-            }
-            if (y + h > 756) next(title + ", continued");
-            f(true, 9.4, NAVY);
-            text(`${S.dayName(S.dateOf(type, data, i))}, ${S.fmtUS(S.dateOf(type, data, i))}`, L, y, 300);
-            y += 14;
-            if (body) {
-              f(false, 9);
-              doc.text(body, L + 5, y, o);
-              y = doc.y + 5;
-            }
-            if (con) {
-              f(true, 9);
-              const ch = doc.heightOfString(con, { width: W - 22 });
-              doc.rect(L + 5, y, W - 10, ch + 8).lineWidth(1).fillAndStroke("#fdeeee", "#b3261e");
-              f(true, 9, "#7d1711");
-              doc.text(con, L + 11, y + 4, { width: W - 22 });
-              y += ch + 13;
-            }
-            hl(y, L, R, 0.4);
-            y += 7;
-          });
-        }
-        if (S.said(data)) {
-          const o = { width: W - 10 };
-          f(false, 9);
-          const h = 30 + doc.heightOfString(S.said(data), o);
-          if (y + h > 756) next("Additional Comments");
-          else {
-            f(true, 11);
-            text("Additional Comments", L, y, W);
-            y += 17;
-          }
-          f(false, 9);
-          doc.text(S.said(data), L + 5, y, o);
-        }
       }
       function render(PDFDocument, rec, assets) {
         return new Promise((ok, no) => {
@@ -1447,6 +1413,26 @@ var require_app = __commonJS({
         });
         await emailNow();
         res.json(await mine(await need(req)));
+      });
+      api.post("/sheets/:id/split", limit("submit", 60), async (req, res) => {
+        const out = await tx(async (db) => {
+          await q("select pg_advisory_xact_lock(7001)", [], db);
+          const r = await need(req, db), i = req.body.day;
+          if (r.type !== "weekly" || r.version || r.status !== "draft") throw new Stop(409, "This timesheet was already submitted");
+          const d = await edit(req, r, db);
+          if (!Number.isInteger(i) || !d.days[i] || !d.days[i].on || !S.isDate(d.start)) throw new Stop(400, "Choose the service days again");
+          const one = S.oneDay(d, i), left = S.problems("daily", one, now());
+          if (left.length) throw new Stop(422, "Some items still need to be completed", { problems: left });
+          const id = randomUUID(), key = sec.token(), [n2] = await q(`insert into sheets(id,key_hash,key_expires,type,data) values($1,$2,now(),'daily',$3) returning *`, [id, sec.sha(key), vault.seal(one, id)], db);
+          await fileIt(req, db, n2, S.finalData("daily", one));
+          d.days[i] = S.emptyDay(false);
+          if (S.worked(d).length) await q("update sheets set data=$2 where id=$1", [r.id, vault.seal(d, r.id)], db);
+          else await q("delete from sheets where id=$1 and version=0", [r.id], db);
+          return { rev: r.rev + 1, id, key };
+        });
+        await emailNow();
+        const [n] = await q("select * from sheets where id=$1", [out.id]);
+        res.json({ rev: out.rev, sheet: { ...await mine(n), key: out.key } });
       });
       const sendPdf = async (req, res, b) => {
         const [d] = await q("select pdf from documents where submission_id=$1", [b.id]), rec = vault.open(b.record, b.id);
