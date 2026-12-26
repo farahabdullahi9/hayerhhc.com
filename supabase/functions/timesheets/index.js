@@ -147,6 +147,7 @@ var require_sheet = __commonJS({
       ];
       const NOTICES = [
         "Please notify the office at 216-290-6800 of any changes, including hospitalizations, falls, schedule changes, or cancellations.",
+        "Submit one separate timesheet for each client.",
         "Timesheets are due every Monday by 12:00 PM (noon), without exception.",
         "Note: Supervisor approval confirms the hours worked. Unauthorized hours or shifts will not be paid. Contact the office with any questions or concerns."
       ];
@@ -906,7 +907,7 @@ var require_pdf = __commonJS({
           text("Weekly total", L, y + 3.5, X[3] - L - 8, { align: "right" });
           fit(S.totalText(S.totalMin(type, data)), X[3] + 6, y + 3.5, R - X[3] - 12, true, 9.4);
           y += 22;
-          const ty = y, H2 = W / 2, halves = [[0, 1, 4], [2, 3, 5]], base = rec.office || typedIn ? 712 : 740, room = base - ty, long = need(6.6), kh = Math.min(12.4, Math.max(8.4, (room - 16 - 9 - Math.max(58, 46 + long)) / 14)), tb = ty + 16 + 14 * kh, cw = 14.5, z = Math.min(7.8, kh * 0.66), k8 = Math.min(1, (kh - 1.6) / 8);
+          const ty = y, H2 = W / 2, halves = [[0, 1, 4], [2, 3, 5]], base = rec.office || typedIn ? 703 : 731, room = base - ty, long = need(6.6), kh = Math.min(12.4, Math.max(8.4, (room - 16 - 9 - Math.max(58, 46 + long)) / 14)), tb = ty + 16 + 14 * kh, cw = 14.5, z = Math.min(7.8, kh * 0.66), k8 = Math.min(1, (kh - 1.6) / 8);
           doc.save().roundedRect(L, ty, W, tb - ty, 5).clip().rect(L, ty, W, 16).fill(TINT).restore();
           halves.forEach((gs, side) => {
             const x0 = L + side * H2, x1 = x0 + H2, tx = (i) => x1 - 7 * cw + i * cw;
@@ -1018,7 +1019,7 @@ var require_pdf = __commonJS({
           }
           box(ty, ym + 2);
           y = ym + 6;
-          const room = 776 - y - (rec.office || typedIn ? 84 : 58), sg = need(7) > room - 128 ? 84 : 128;
+          const room = 776 - y - (rec.office || typedIn ? 93 : 67), sg = need(7) > room - 128 ? 84 : 128;
           y = notesBox(y, 36, room - sg) + 6;
           const half = (W - 14) / 2;
           [["HHA / Caregiver signature", data.cgSig, d.cgSig], ["Client signature", data.clSig, d.clSig]].forEach(([n, s, on1], k) => {
@@ -1043,7 +1044,7 @@ var require_pdf = __commonJS({
         fit(S.STATEMENT, L, y, W, true, 7.8, { align: "center" });
         y += weekly ? 10 : 14;
         S.NOTICES.forEach((n, i) => {
-          fit("•  " + n, L + 4, y, W - 8, i === 1, 6.9);
+          fit("•  " + n, L + 4, y, W - 8, i === 1 || i === 2, 6.9);
           y += 8.6;
         });
       }
