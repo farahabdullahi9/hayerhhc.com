@@ -506,6 +506,15 @@ var require_sheet = __commonJS({
         return d;
       };
       const payBrief = (h) => ({ start: h.start, end: h.end, total: h.total, people: h.rows.filter((r) => r.total).length, by: h.by, at: h.at });
+      const asPrinted = (rec) => {
+        if (!rec.office) return rec;
+        const data = JSON.parse(JSON.stringify(rec.data));
+        for (const x of [data, ...data.days]) {
+          delete x.cgSig;
+          delete x.clSig;
+        }
+        return { ...rec, data, office: null, unsigned: true };
+      };
       const revised = (rec) => rec.version > 1 ? ` – Revised version ${rec.version}` : "";
       const subject = (rec) => `Hayer Home Healthcare – ${kind(rec)} Timesheet – ${rec.data.client.trim()} – ${rec.data.caregiver.trim()} – ${datesText(rec.type, rec.data)}${revised(rec)}`;
       const fileName = (rec) => {
@@ -518,7 +527,7 @@ var require_sheet = __commonJS({
         const { type, data } = rec, con = worked(data).filter((i) => data.days[i].concerns.length), nm = (i) => `${slotName(type, data, i)} ${fmtUS(dateOf(type, data, i))}`;
         return [
           ...rec.entered ? [`ENTERED BY THE OFFICE: ${rec.entered.by}, ${fmtStamp(rec.entered.at)}`, `Reason: ${rec.entered.reason}`, "Not signed electronically by the caregiver or the client.", ""] : [],
-          ...rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...rec.office.reason ? [`Reason: ${rec.office.reason}`] : [], ...rec.office.changes, ""] : [],
+          ...rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...rec.office.reason ? [`Reason: ${rec.office.reason}`] : [], ...rec.office.changes, "The caregiver and client did not sign this corrected version. The original signed timesheet is unchanged and stays on file.", ""] : [],
           ...con.length ? ["CONCERN REPORTED:", ...con.map((i) => `${nm(i)}: ${data.days[i].concerns.join(", ")}. ${data.days[i].concernText.trim()}`), ""] : [],
           `Client: ${data.client.trim()}`,
           `HHA / Caregiver: ${data.caregiver.trim()}`,
@@ -530,7 +539,7 @@ var require_sheet = __commonJS({
           `Submission ID: ${rec.no}`,
           `Submitted: ${fmtStamp(rec.submittedAt)}`,
           "",
-          `The completed timesheet, with tasks${rec.entered ? "" : " and signatures"}, is attached as a PDF. The same PDF is filed in the client’s folder in the Office Administrator Portal.`
+          `The completed timesheet, with tasks${rec.entered || rec.office ? "" : " and signatures"}, is attached as a PDF. The same PDF is filed in the client’s folder in the Office Administrator Portal.`
         ].join("\n");
       };
       const csv = (rows) => {
@@ -587,6 +596,7 @@ var require_sheet = __commonJS({
         clean,
         finalData,
         altered,
+        asPrinted,
         officeFix,
         officeEntry,
         officeProblems,
@@ -658,6 +668,7 @@ var require_pdf = __commonJS({
       "use strict";
       const NAVY = "#0b2a5b", INK = "#111418", LINE = "#3d4350", TINT = "#e6eef8";
       function draw(doc, rec, logo) {
+        rec = S.asPrinted(rec);
         const { type, data } = rec, L = 36, R = 576, W = R - L, weekly = type === "weekly", on = S.worked(data);
         const f = (b, size, color) => doc.font(b ? "bold" : "body").fontSize(size).fillColor(color || INK);
         const text = (s, x, y2, w, o2) => doc.text(s, x, y2, Object.assign({ width: w, lineBreak: false }, o2));
@@ -694,12 +705,11 @@ var require_pdf = __commonJS({
           } else doc.strokeColor("#6b7484").stroke();
         };
         const box = (y1, y2, x2) => doc.roundedRect(L, y1, (x2 || R) - L, y2 - y1, 5).lineWidth(1.3).strokeColor(INK).stroke();
-        const signer = (s) => !s ? "Not signed" : `${s.by}${s.role === "representative" ? " (authorized representative)" : ""}`;
-        const fixed = (i) => !!rec.office && S.altered(type, data, i), RED = "#9a1c13";
+        const signer = (s) => !s ? rec.unsigned ? "" : "Not signed" : `${s.by}${s.role === "representative" ? " (authorized representative)" : ""}`, RED = "#9a1c13";
         const typedIn = rec.entered, officeNote = (yy) => {
-          const any = on.some(fixed), o2 = rec.office || typedIn, why = rec.office && rec.office.reason || typedIn && typedIn.reason || "", h = why ? 24 : 15;
+          const why = typedIn.reason || "", h = why ? 24 : 15;
           doc.roundedRect(L, yy, W, h, 4).lineWidth(1).strokeColor(RED).stroke();
-          fit(typedIn ? `Entered by the office: ${typedIn.by}, ${S.fmtStamp(typedIn.at)}. Not signed electronically.${rec.office ? ` Corrected by ${o2.by}, ${S.fmtStamp(o2.at)}.` : ""}` : `Corrected by the office: ${o2.by}, ${S.fmtStamp(o2.at)}. ${any ? weekly ? "Days marked “Corrected” were changed after signing. Their signatures are the originals." : "This timesheet was changed after signing. Its signatures are the originals." : "Every day matches what was signed."}`, L + 6, yy + (why ? 3 : 4), W - 14, true, 7.4, {}, RED);
+          fit(`Entered by the office: ${typedIn.by}, ${S.fmtStamp(typedIn.at)}. Not signed electronically.`, L + 6, yy + (why ? 3 : 4), W - 14, true, 7.4, {}, RED);
           if (why) fit(`Reason: ${why.replace(/\s+/g, " ")}`, L + 6, yy + 13, W - 14, false, 7.4);
         };
         let y;
@@ -775,7 +785,7 @@ var require_pdf = __commonJS({
         };
         line("HHA / Caregiver name", data.caregiver, L, 104, 312);
         line("Client name", data.client, 324, 104, R);
-        fit(`${weekly ? "Week" : "Service date"}: ${S.datesText(type, data)}${rec.version > 1 ? `     Revised version ${rec.version}` : ""}`, L, 123, W, false, 8.4);
+        fit(`${weekly ? "Week" : "Service date"}: ${S.datesText(type, data)}${rec.version > 1 && !rec.unsigned ? `     Revised version ${rec.version}` : ""}`, L, 123, W, false, 8.4);
         y = 138;
         if (weekly) {
           const X = [L, 98, 152, 250, 312, 444, R], hh = 17, lh = (i) => data.days[i].shifts.length > 2 ? 7.3 : 8.4, rh = (i) => Math.max(25, 4 + lh(i) * data.days[i].shifts.length), top = y - 4, stamp = (v) => {
@@ -793,11 +803,7 @@ var require_pdf = __commonJS({
             const name = S.slotName(type, data, i), d = data.days[i], h = d.on ? rh(i) : 12, m = S.dayMin(type, data, i);
             hl(y, L, R);
             f(true, d.on ? 8.4 : 7.6, d.on ? INK : "#7b8494");
-            text(name, L + 5, y + h / 2 - (fixed(i) ? 9 : 5), 60);
-            if (fixed(i)) {
-              f(true, 6.6, RED);
-              text("Corrected", L + 5, y + h / 2 + 2, 60);
-            }
+            text(name, L + 5, y + h / 2 - 5, 60);
             if (d.on) {
               f(false, 8.2);
               text(S.fmtUS(S.dateOf(type, data, i)), X[1], y + h / 2 - 5, X[2] - X[1], { align: "center" });
@@ -824,7 +830,7 @@ var require_pdf = __commonJS({
           text("Weekly total", L, y + 3.5, X[3] - L - 8, { align: "right" });
           fit(S.totalText(S.totalMin(type, data)), X[3] + 6, y + 3.5, R - X[3] - 12, true, 9.4);
           y += 22;
-          const ty = y, H2 = W / 2, halves = [[0, 1, 4], [2, 3, 5]], base = rec.office || typedIn ? 703 : 731, room = base - ty, long = need(6.6), kh = Math.min(12.4, Math.max(8.4, (room - 16 - 9 - Math.max(58, 46 + long)) / 14)), tb = ty + 16 + 14 * kh, cw = 14.5, z = Math.min(7.8, kh * 0.66), k8 = Math.min(1, (kh - 1.6) / 8);
+          const ty = y, H2 = W / 2, halves = [[0, 1, 4], [2, 3, 5]], base = typedIn ? 703 : 731, room = base - ty, long = need(6.6), kh = Math.min(12.4, Math.max(8.4, (room - 16 - 9 - Math.max(58, 46 + long)) / 14)), tb = ty + 16 + 14 * kh, cw = 14.5, z = Math.min(7.8, kh * 0.66), k8 = Math.min(1, (kh - 1.6) / 8);
           doc.save().roundedRect(L, ty, W, tb - ty, 5).clip().rect(L, ty, W, 16).fill(TINT).restore();
           halves.forEach((gs, side) => {
             const x0 = L + side * H2, x1 = x0 + H2, tx = (i) => x1 - 7 * cw + i * cw;
@@ -881,7 +887,7 @@ var require_pdf = __commonJS({
             fit("Signed electronically", x + sw * 0.45, y + sh - 11, sw * 0.55 - 8, false, 6.8, { align: "right" }, "#4a5160");
           });
           y += sh + 4;
-          if (rec.office || typedIn) {
+          if (typedIn) {
             officeNote(y - 1);
             y += 27;
           }
@@ -936,7 +942,7 @@ var require_pdf = __commonJS({
           }
           box(ty, ym + 2);
           y = ym + 6;
-          const room = 776 - y - (rec.office || typedIn ? 93 : 67), sg = need(7) > room - 128 ? 84 : 128;
+          const room = 776 - y - (typedIn ? 93 : 67), sg = need(7) > room - 128 ? 84 : 128;
           y = notesBox(y, 36, room - sg) + 6;
           const half = (W - 14) / 2;
           [["HHA / Caregiver signature", data.cgSig, d.cgSig], ["Client signature", data.clSig, d.clSig]].forEach(([n, s, on1], k) => {
@@ -949,11 +955,11 @@ var require_pdf = __commonJS({
             fit(signer(s), x + 8, y + sg - 26, half - 16, true, 9.2);
             if (s) {
               f(false, 7.6, "#4a5160");
-              text("Signed electronically" + (fixed(0) ? ", before the office correction" : ""), x + 8, y + sg - 13, half);
+              text("Signed electronically", x + 8, y + sg - 13, half);
             }
           });
           y += sg + 10;
-          if (rec.office || typedIn) {
+          if (typedIn) {
             officeNote(y - 4);
             y += 26;
           }
@@ -1504,21 +1510,22 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         if (!b) throw new Stop(404, "Timesheet not found");
         return b;
       };
-      const signedData = async (sheetId, db) => {
+      const signedBy = async (sheetId, db) => {
         for (const x of await q("select id, record from submissions where sheet_id=$1 order by version desc", [sheetId], db)) {
           const r = vault.open(x.record, x.id);
-          if (!r.office && !r.entered) return r.data;
+          if (!r.office && !r.entered) return { id: x.id, data: r.data };
         }
-      };
+      }, signedData = async (...a) => (await signedBy(...a) || {}).data;
       const detail = async (id) => {
-        const b = await sub({ params: { id } }), [d] = await q("select * from decisions where submission_id=$1", [id]), rec = vault.open(b.record, b.id);
+        const b = await sub({ params: { id } }), [d] = await q("select * from decisions where submission_id=$1", [id]), rec = vault.open(b.record, b.id), was = rec.office && !rec.entered ? await signedBy(b.sheet_id) : null;
         return {
           ...brief(b),
           spans: void 0,
           data: rec.data,
           office: rec.office || null,
           entered: rec.entered || null,
-          signed: rec.office && !rec.entered ? await signedData(b.sheet_id) : null,
+          signed: was && was.data,
+          signedId: was && was.id,
           fileName: S.fileName(rec),
           decision: d ? { action: d.action, by: d.by_name, at: d.at, reason: d.reason ? vault.open(d.reason, id) : "" } : null,
           versions: await q('select id, version, submitted_at "submittedAt" from submissions where sheet_id=$1 order by version', [b.sheet_id]),
