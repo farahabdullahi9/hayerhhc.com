@@ -1222,7 +1222,8 @@ var require_app = __commonJS({
         const m = H ? /^([\w-]{43})$/.exec(req.get("X-Session") || "") : /(?:^|;\s*)hts=([\w-]+)/.exec(req.headers.cookie || "");
         if (!m) return next();
         req.sid = sec.sha(m[1]);
-        const [u] = await q(`update sessions s set seen=now() from admins u where s.hash=$1 and u.id=s.admin_id and u.active and s.expires>now() and s.seen>now()-interval '30 minutes'
+        const quiet = req.method === "GET" && (req.path === "/office/pulse" || req.query.quiet === "1");
+        const [u] = await q(`update sessions s set seen=${quiet ? "s.seen" : "now()"} from admins u where s.hash=$1 and u.id=s.admin_id and u.active and s.expires>now() and s.seen>now()-interval '30 minutes'
       returning u.id,u.name,u.username,u.email,u.manager,u.must_change,u.totp_on`, [req.sid]);
         req.user = u;
         next();
@@ -1468,11 +1469,26 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         if (added) rows = await read();
         return rows.map((r) => ({ id: r.id, ...vault.open(r.info, "cg:" + r.id) }));
       };
+      const pulse = async () => {
+        const [x] = await q(`select md5(concat_ws('|',
+      (select count(*) from submissions),
+      (select concat(count(*) filter(where status='draft'), max(floor(extract(epoch from updated_at)/30)) filter(where status='draft'), md5(string_agg(concat(id,status,version,folder_id,why), ',' order by id) filter(where status<>'draft'))) from sheets),
+      (select md5(string_agg(concat(id,status,delivered_at), ',' order by id)) from outbox),
+      (select concat(count(*), max(at)) from decisions),
+      (select md5(string_agg(concat(id,kind,parent,md5(name)), ',' order by id)) from folders),
+      (select concat(count(*), max(updated_at)) from caregivers),
+      (select concat(count(*), max(updated_at)) from payroll_open),
+      (select concat(count(*), max(finished_at)) from payroll_history),
+      (select md5(string_agg(value::text, ',' order by id)) from office_prefs))) as v`);
+        return x.v;
+      };
       const everything = async () => {
+        const mark = await pulse();
         const drafts = (await q(`select id, type, data, updated_at from sheets where status in('draft','returned') and updated_at>now()-interval '30 days' order by updated_at desc limit 200`)).map((r) => ({ type: r.type, data: vault.open(r.data, r.id), updatedAt: r.updated_at })).filter((r) => r.data.caregiver.trim() && r.data.client.trim());
         const list = await records();
         return {
           now: now(),
+          pulse: mark,
           office: cfg.officeEmail,
           prefs: await mail.prefs(),
           records: list,
@@ -1482,6 +1498,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         };
       };
       api.get("/office/all", admin, async (req, res) => res.json(await everything()));
+      api.get("/office/pulse", admin, async (req, res) => res.json({ v: await pulse() }));
       const sub = async (req, db) => {
         const [b] = UUID.test(req.params.id) ? await q(`${LIST.replace("b.summary", "b.summary, b.record")} where b.id=$1`, [req.params.id], db) : [];
         if (!b) throw new Stop(404, "Timesheet not found");
