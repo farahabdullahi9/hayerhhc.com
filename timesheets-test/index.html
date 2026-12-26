@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src https://ynwbjhopqfecujstwrfq.supabase.co; form-action 'none'; base-uri 'none'">
+<meta name="timesheets-server" content="https://ynwbjhopqfecujstwrfq.supabase.co/functions/v1/timesheets">
+<meta name="referrer" content="no-referrer">
+<title>Hayer Home Healthcare timesheets</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<p class="note warn" role="note"><b>TEST PAGE. Use made-up names only.</b> Do not enter a real client or caregiver. This page is not the live timesheet.</p>
+<header class="site"><div class="wrap">
+  <a class="logo" href="/"><img src="logo.png" alt="Hayer Home Healthcare, home page" width="760" height="224"></a>
+  <button id="menu" aria-label="Menu" aria-expanded="false" aria-controls="nl"><span></span><span></span><span></span></button>
+  <ul id="nl"><li><a href="/">HOME</a></li><li><a href="/#about">ABOUT US</a></li><li><a href="/#services">SERVICES</a></li><li><a href="/#careers">CAREERS</a></li><li><a href="#timesheets" id="nt" class="on">TIMESHEETS</a></li><li><a href="/#blog">BLOG</a></li><li><a class="cta" href="/#contact">CONTACT US</a></li></ul>
+</div></header>
+<div id="who" hidden></div>
+<main id="main" class="wrap"><p class="mid">Loading…</p></main>
+<section id="help" class="wrap" hidden aria-label="Important reminders">
+  <p class="need">Need help? Call the office at <a href="tel:2162906800">216-290-6800</a>.</p>
+  <div class="remind"><h2>Important reminders</h2><ul>
+    <li>Please notify the office at <b>216-290-6800</b> of any changes, including hospitalizations, falls, schedule changes, or cancellations.</li>
+    <li class="must">Timesheets are due <b>every Monday by 12:00 PM (noon), without exception.</b></li>
+    <li class="must">Supervisor approval confirms the hours worked. <b>Unauthorized hours or shifts will not be paid.</b> Contact the office with any questions or concerns.</li></ul></div>
+</section>
+<footer id="hipaa"><div class="wrap"><p><b>HIPAA-PROTECTED – CONFIDENTIAL HEALTHCARE INFORMATION.</b> Unauthorized access, use, or disclosure is prohibited.</p><a id="npp" href="hipaa-privacy-practices.pdf" target="_blank" rel="noopener">HIPAA Privacy Practices</a></div></footer>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p class="wrap">Please turn on JavaScript to use the timesheet, or call the office at 216-290-6800.</p></noscript>
+<script src="sheet.js"></script>
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
