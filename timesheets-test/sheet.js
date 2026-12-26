@@ -29,6 +29,7 @@
     'Schedule change or cancellation', 'Safety or home concern', 'Other'];
   const NOTICES = [
     'Please notify the office at 216-290-6800 of any changes, including hospitalizations, falls, schedule changes, or cancellations.',
+    'Submit one separate timesheet for each client.',
     'Timesheets are due every Monday by 12:00 PM (noon), without exception.',
     'Note: Supervisor approval confirms the hours worked. Unauthorized hours or shifts will not be paid. Contact the office with any questions or concerns.'];
   const STATEMENT = 'By signing this form, you acknowledge that all marked services have been rendered.';

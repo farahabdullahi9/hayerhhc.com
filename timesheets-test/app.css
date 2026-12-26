@@ -185,7 +185,7 @@ body.portal .site{display:none}body.portal main:has(.office){max-width:none;padd
 .lgi .btn.amber,.lgi .btn.amber:hover{border-radius:6px}.lgi .btn.amber{background:#1857b4;margin-top:6px}.lgi .btn.amber:hover{background:#0f4796}.nh{font-weight:600;text-decoration:none;color:#1857b4}.nh:hover{text-decoration:underline}.rem{padding-left:0}.rem:hover,.rem:has(:checked){background:none}.rem input:checked{background-color:#1857b4;border-color:#1857b4}
 .nhp{border:1px solid #cfdded;border-radius:8px;background:#f5f9fe;padding:8px 14px 14px}.nhp .link{padding-left:0}.how{margin:16px 0;padding-left:22px;display:grid;gap:6px}
 @media(max-width:480px){.lgc h1{padding:22px 18px 0}.lgi{padding:16px 18px 22px}}
-.lgc h1{text-align:center}
+.lgc h1{text-align:center}.lgs{background:var(--sky);color:var(--navy);font:600 1rem/1.35 Poppins,Inter,sans-serif;text-align:center;text-wrap:balance;padding:13px 18px}
 
 /* client search: centered beside the page title, with matching names under it */
 .prof{margin-left:auto}#qs input{min-height:48px;background:#fff}
