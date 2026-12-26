@@ -484,8 +484,9 @@ footer{background:var(--navy-dk);color:rgba(255,255,255,.76);padding:52px 24px 2
       <li><a href="#" onclick="go('about');return false;" id="na">ABOUT US</a></li>
       <li><a href="#" onclick="go('services');return false;" id="ns">SERVICES</a></li>
       <li><a href="#" onclick="go('careers');return false;" id="nc">CAREERS</a></li>
+      <li><a href="/timesheets/">TIMESHEETS</a></li>
       <li><a href="#" onclick="go('blog');return false;" id="nb">BLOG</a></li>
-      <li class="ncta"><a href="#" onclick="go('contact');return false;">Contact Us</a></li>
+      <li class="ncta"><a href="#" onclick="go('contact');return false;">CONTACT US</a></li>
     </ul>
     <button class="hbg" onclick="toggleNav()" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
@@ -1189,7 +1190,6 @@ footer{background:var(--navy-dk);color:rgba(255,255,255,.76);padding:52px 24px 2
         <li><strong>Homemaker Services:</strong> Meal preparation, light housekeeping, laundry, and grocery shopping</li>
         <li><strong>Skilled Nursing:</strong> Medical care from licensed RNs — wound care, medication management, health monitoring</li>
         <li><strong>24-Hour Care:</strong> Continuous supervision and support for clients with complex needs</li>
-        <li><strong>Respite Care:</strong> Temporary relief for family caregivers</li>
       </ul>
 
       <h2 style="font-family:Poppins,sans-serif;font-size:1.3rem;font-weight:800;color:#0a2d5e;margin:32px 0 14px">How to Choose the Right Agency</h2>
@@ -1329,7 +1329,6 @@ footer{background:var(--navy-dk);color:rgba(255,255,255,.76);padding:52px 24px 2
           <li><a href="#" onclick="go('services');return false;">Skilled Nursing</a></li>
           <li><a href="#" onclick="go('services');return false;">Homemaking</a></li>
           <li><a href="#" onclick="go('services');return false;">Companionship</a></li>
-          <li><a href="#" onclick="go('services');return false;">Respite Care</a></li>
         </ul>
       </div>
       <div class="fc">
@@ -1364,6 +1363,8 @@ function go(page){
   document.getElementById('nl').classList.remove('on');
   window.scrollTo({top:0, behavior:'smooth'});
 }
+/* Lets the Timesheets page link back to a page here, such as hayerhhc.com/#careers */
+window.addEventListener('DOMContentLoaded',function(){var p=location.hash.slice(1);if(['about','services','careers','blog','contact'].indexOf(p)>=0)go(p);});
 function toggleNav(){document.getElementById('nl').classList.toggle('on')}
 function htab(el,id){
   document.querySelectorAll('.htab').forEach(t=>t.classList.remove('on'));
