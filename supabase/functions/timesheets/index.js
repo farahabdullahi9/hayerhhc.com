@@ -960,7 +960,7 @@ var require_pdf = __commonJS({
             sig(s, x + 8, y + 15, sw - 16, sh - 31);
             doc.moveTo(x + 8, y + sh - 14).lineTo(x + sw - 8, y + sh - 14).lineWidth(0.6).strokeColor("#8b94a3").stroke();
             fit(signer(s), x + 8, y + sh - 11.5, sw * 0.42, true, 7.4);
-            fit("Signed " + S.signedAt(data, k2), x + sw * 0.45, y + sh - 11, sw * 0.55 - 8, false, 6.8, { align: "right" }, "#4a5160");
+            fit("Signed electronically", x + sw * 0.45, y + sh - 11, sw * 0.55 - 8, false, 6.8, { align: "right" }, "#4a5160");
           });
           y += sh + 4;
           if (rec.office || typedIn) {
@@ -968,16 +968,16 @@ var require_pdf = __commonJS({
             y += 27;
           }
         } else {
-          const d = data.days[0], m = S.dayMin(type, data, 0), X = [L, 116, 196, 276, 376, 446, R], hh = 20, rh = 21, top = y, bot = top + hh + rh * d.shifts.length;
+          const d = data.days[0], m = S.dayMin(type, data, 0), rest = d.shifts.some((s) => s.brk), X = rest ? [L, 116, 196, 276, 376, 446, R] : [L, 126, 216, 306, 406, R], hh = 20, rh = 21, top = y, bot = top + hh + rh * d.shifts.length;
           doc.save().roundedRect(L, top, W, bot - top, 5).clip().rect(L, top, W, hh).fill(TINT).restore();
-          ["Day", "Date", "Clock in", "Clock out", "Break", "Hours"].forEach((h, i) => {
+          ["Day", "Date", "Clock in", "Clock out", ...rest ? ["Break"] : [], "Total hours"].forEach((h, i) => {
             f(true, 9);
             text(h, X[i], top + 5, X[i + 1] - X[i], { align: "center" });
           });
           d.shifts.forEach((s, k) => {
             const yy = top + hh + k * rh, sm = S.shiftMin(data.start, s);
             hl(yy, L, R);
-            [S.dayName(data.start), data.start ? S.fmtUS(data.start) : "", S.fmtTime(s.in), S.fmtTime(s.out) + (s.next ? " (next day)" : ""), s.brk ? `${s.brk} min` : "None", sm ? `${S.dur(sm)}  (${S.dec(sm)})` : ""].forEach((v, i) => fit(v, X[i] + 2, yy + 5, X[i + 1] - X[i] - 4, i === 0 || i === 5, 9.4, { align: "center" }));
+            [S.dayName(data.start), data.start ? S.fmtUS(data.start) : "", S.fmtTime(s.in), S.fmtTime(s.out) + (s.next ? " (next day)" : ""), ...rest ? [s.brk ? `${s.brk} min` : "None"] : [], sm ? `${S.dur(sm)}  (${S.dec(sm)})` : ""].forEach((v, i) => fit(v, X[i] + 2, yy + 5, X[i + 1] - X[i] - 4, i === 0 || i === X.length - 2, 9.4, { align: "center" }));
           });
           X.slice(1, -1).forEach((x) => vl(x, top, bot));
           box(top, bot);
@@ -1031,7 +1031,7 @@ var require_pdf = __commonJS({
             fit(signer(s), x + 8, y + sg - 26, half - 16, true, 9.2);
             if (s) {
               f(false, 7.6, "#4a5160");
-              text("Signed " + S.fmtStamp(on1 && on1.at || s.at || rec.submittedAt || Date.now()) + (fixed(0) ? ", before the office correction" : ""), x + 8, y + sg - 13, half);
+              text("Signed electronically" + (fixed(0) ? ", before the office correction" : ""), x + 8, y + sg - 13, half);
             }
           });
           y += sg + 10;
@@ -1040,7 +1040,7 @@ var require_pdf = __commonJS({
             y += 26;
           }
         }
-        fit(S.STATEMENT + (weekly && !typedIn ? " Each person gave one signature and confirmed it for each day shown." : ""), L, y, W, true, 7.8, { align: "center" });
+        fit(S.STATEMENT, L, y, W, true, 7.8, { align: "center" });
         y += weekly ? 10 : 14;
         S.NOTICES.forEach((n, i) => {
           fit("•  " + n, L + 4, y, W - 8, i === 1, 6.9);
