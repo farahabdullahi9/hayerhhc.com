@@ -208,3 +208,7 @@ body.portal .site{display:none}body.portal main:has(.office){max-width:none;padd
 .bkh tbody tr{cursor:default}
 .how { text-align: left; max-width: 34rem; margin-inline: auto; }
 @media(max-width:760px){.times{grid-template-columns:1fr 1fr}}
+.paper td.es{padding:.1em .3em}.paper td.es svg{display:block;width:100%;height:2.5em}.paper .t2.half{display:grid;grid-template-columns:1fr 1fr;gap:0}.paper .t2.half table{width:100%}.paper .t2.half col:first-child{width:58%}.paper .nbox{border:.13em solid #111418;border-radius:.6em;margin:.7em 0;padding:0 .8em .5em}.paper .nbox h3{margin:0 -.8em .4em;padding:.25em .8em;background:#e6eef8;border-radius:.5em .5em 0 0;font-size:1em}.paper .nbox p{margin:.15em 0}.paper .nbox .cn2{color:#9a1c13;font-weight:600}
+.once{background:#eef5ff;border:1px solid #b9d0ee;border-radius:12px;padding:16px}.once>.ck{padding-inline:0}.once>.ck:has(:checked){background:none}.once .sec{border:0;padding-inline:0}.made{list-style:none;padding:0;display:grid;gap:10px}.made li{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.once{margin-top:14px}.paper .t2.half thead th{padding:.1em 0;font-size:.8em;text-align:center}.paper .t2.half thead th:first-child{font-size:1em}.paper .t2.half tbody th{font-size:.9em;line-height:1.1}.paper .t2.half col:first-child{width:60%}
+.paper .t2.half tbody th{font-size:.82em}

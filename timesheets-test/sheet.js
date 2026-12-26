@@ -35,7 +35,8 @@
   const MAX = { notes: 1500, comments: 600, break: 720, concern: 1000, name: 80, other: 160, shifts: 4, points: 6000, week: 1200 };
   // A weekly timesheet always prints on one page, so its notes and concerns share one allowance.
   const said = data => (data.comments || '').trim(); // additional comments about the whole timesheet
-  const weekText = data => data.days.reduce((n, d) => n + (d.on ? d.notes.trim().length + d.concernText.trim().length : 0), said(data).length);
+  // The same note on several days prints once, so it counts once.
+  const weekText = data => { const days = data.days.filter(d => d.on); return [...new Set(days.map(d => d.notes.trim()))].reduce((n, t) => n + t.length, 0) + days.reduce((n, d) => n + d.concernText.trim().length, said(data).length); };
 
   // ---- dates ----
   const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -78,6 +79,14 @@
   const dur = m => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
   const dec = m => (m / 60).toFixed(2);
   const totalText = m => `${dur(m)} (${dec(m)} hours, ${m} minutes)`;
+  // One day of a several-day form, as its own Daily Timesheet. The signatures stay valid: they cover the day itself, not the form it was typed on.
+  const oneDay = (data, i) => ({ ...empty('daily', addDays(data.start, i)), caregiver: data.caregiver, client: data.client, comments: data.comments || '', cgSig: data.cgSig, clSig: data.clSig, days: [data.days[i]] });
+  // What goes in the notes box. Days with the same note share one line.
+  const noteLines = (type, data) => { const one = v => v.trim().replace(/\s+/g, ' '), out = [], on = worked(data);
+    on.forEach(i => { const d = data.days[i], n = type === 'daily' ? 'Notes' : slotName(type, data, i), t = [type === 'weekly' && d.tasks.includes('other') ? 'Other task: ' + one(d.other) + '.' : '', one(d.notes)].filter(Boolean).join(' '), same = t && out.find(x => x.t === t && !x.c); if (same) same.n.push(n); else if (t) out.push({ n: [n], t }); if (d.concerns.length) out.push({ n: [type === 'daily' ? '' : n].filter(Boolean), t: `CONCERN REPORTED. ${d.concerns.join(', ')}: ${one(d.concernText)}`, c: true }); });
+    if (said(data)) out.push({ n: ['Additional comments'], t: one(said(data)) }); return out.map(x => ({ ...x, n: x.n.length > 1 && x.n.length === on.length ? 'All days' : x.n.length > 2 ? x.n.map(v => v.slice(0, 3)).join(', ') : x.n.join(', ') })); };
+  // When this person signed: one time, or the first and last if they signed for more days later.
+  const signedAt = (data, f) => { const l = worked(data).map(i => data.days[i][f]).filter(Boolean).map(x => x.at).filter(Boolean).sort(), a = l[0] || (data[f] && data[f].at), z = l[l.length - 1] || a; return !a ? '' : fmtStamp(a) === fmtStamp(z) ? fmtStamp(a) : local(Date.parse(a)).date === local(Date.parse(z)).date ? `${fmtStamp(a).replace(' ET', '')} to ${fmtTime(local(Date.parse(z)).time)} ET` : `${fmtStamp(a)} to ${fmtStamp(z)}`; };
   const spans = (type, data) => worked(data).flatMap(i => data.days[i].shifts.map(s => span(dateOf(type, data, i), s)).filter(Boolean));
   const overlap = (a, b) => a.some(x => b.some(y => x[0] < y[1] && y[0] < x[1]));
   const datesText = (type, data) => (!data.start ? '' : type === 'daily' || !data.end ? fmtUS(data.start) : `${fmtUS(data.start)} to ${fmtUS(data.end)}`);
@@ -293,5 +302,5 @@
 
   return { TZ, DAYS, GROUPS, TASK_IDS, TASK_NAME, CONCERNS, NOTICES, STATEMENT, MAX, addDays, weekday, weekOf, isDate, local, moment, fmtDate, fmtUS, fmtTime, fmtStamp,
     empty, emptyDay, dateOf, slots, slotName, dayName, shiftMin, dayMin, worked, totalMin, dur, dec, totalText, spans, overlap, ended, late, datesText, shiftText, dayKey, dropStale, inkBox, inkPath, clean, finalData, altered, officeFix, officeEntry, officeProblems, payStart, isPay, hm, typedHours, payOpen, payroll, payLate, payEdit, payBrief, clash, clashText, changes, dayProblems, headProblems, problems, hasConcern,
-    weekText, nameKey, similar, fullName, flagOverlaps, tracker, said, dayBreak, summary, listed, subject, fileName, emailText, csv };
+    weekText, nameKey, similar, fullName, flagOverlaps, tracker, said, oneDay, noteLines, signedAt, dayBreak, summary, listed, subject, fileName, emailText, csv };
 });
