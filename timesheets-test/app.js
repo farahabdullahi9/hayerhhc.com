@@ -399,7 +399,7 @@ function signDialog(field, days) {
     <div id="tw" class="stack" hidden><label class="f">Type your full legal name ${req}<input id="ty" maxlength="${S.MAX.name}" autocomplete="off" autocapitalize="words" spellcheck="false"></label><div class="typed" id="tp" aria-live="polite"></div><div class="row sp"><p class="mid sm">Typing your full legal name here is your electronic signature.</p><button type="button" class="btn sm" id="tc">Clear and retype</button></div></div>
     <p class="mid">Printed name: <b id="pn"></b></p><p class="note bad" id="se" role="alert" hidden></p>
     <div class="row end stick"><button type="button" class="btn" id="sx">Cancel</button><button type="button" class="btn go" id="so">Accept signature</button></div></form>`;
-  dlg.classList.add('wideD'); dlg.showModal(); if (document.fonts) document.fonts.load('40px "Hayer Signature Hand"').catch(() => {});
+  dlg.classList.add('wideD'); dlg.showModal(); if (document.fonts) document.fonts.load('40px "Whisper"').catch(() => {});
   const cv = dlg.querySelector('canvas'), g = cv.getContext('2d'), sel = $('#sw'), role = () => (sel ? sel.value : 'caregiver'), by = () => (role() === 'representative' ? $('#st').value.trim() : (client ? D.client : D.caregiver).trim());
   // Units are thousandths of the pad's longer side. If the pad changes shape (a phone turned sideways), the drawing shrinks to stay in view.
   const most = n => Math.max(1, ...lines.flatMap(l => l.filter((_, q) => q % 2 === n))), unit = () => Math.min(Math.max(cv.clientWidth, cv.clientHeight) / 1000, ...(lines.length ? [cv.clientWidth / most(0), cv.clientHeight / most(1)] : []));

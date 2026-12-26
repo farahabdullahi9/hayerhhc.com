@@ -134,8 +134,8 @@ body{min-height:100dvh;display:flex;flex-direction:column}main{width:100%;flex:1
 @media(max-width:480px){.dayc{gap:5px}.dayc label{font-size:.88rem}}
 .slist{margin:8px 0;padding:0;list-style:none;max-height:34vh;overflow:auto;border-block:1px solid var(--line)}.slist li{padding:8px 0}.slist li+li{border-top:1px solid var(--line)}
 .paper td.es{font-size:.82em;line-height:1.25}.ps.one{margin:.8em 0}.ps.one>div{padding:.4em .7em}.ps.one .sv{height:3.4em}.sig .btn{justify-self:start}div.sig{gap:8px}
-@font-face{font-family:"Hayer Signature Hand";src:url(fonts/Signature_400Regular.ttf) format("truetype");font-display:swap}
-.script{font-family:"Hayer Signature Hand",cursive;fill:#111}.typed{border:2px solid var(--navy);border-radius:10px;min-height:170px;display:grid;place-items:center;padding:10px}.typed svg{width:100%;height:150px}
+@font-face{font-family:"Whisper";src:url(fonts/Whisper_400Regular.ttf) format("truetype");font-display:swap}
+.script{font-family:"Whisper",cursive;fill:#111}.typed{border:2px solid var(--navy);border-radius:10px;min-height:170px;display:grid;place-items:center;padding:10px}.typed svg{width:100%;height:150px}
 .dtab{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dtab button{min-height:48px;border:2px solid var(--navy);border-radius:10px;background:#fff;color:var(--navy);font:600 1.05rem Poppins,Inter,sans-serif;cursor:pointer}.dtab [aria-pressed=true]{background:var(--navy);color:#fff}
 .signd .slist{max-height:20vh}.row.end{justify-content:flex-end}.signd [hidden]{display:none!important}.sig svg{height:84px}.ps.one .sv{height:4.4em}
 @media(max-width:600px){dialog.wideD{width:calc(100vw - 8px);max-height:calc(100dvh - 8px);padding:14px}.pad{height:min(46vh,340px)}}
