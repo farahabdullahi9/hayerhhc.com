@@ -32,9 +32,10 @@
     'Timesheets are due every Monday by 12:00 PM (noon), without exception.',
     'Note: Supervisor approval confirms the hours worked. Unauthorized hours or shifts will not be paid. Contact the office with any questions or concerns.'];
   const STATEMENT = 'By signing this form, you acknowledge that all marked services have been rendered.';
-  const MAX = { notes: 1500, concern: 1000, name: 80, other: 160, shifts: 4, points: 6000, week: 1200 };
+  const MAX = { notes: 1500, comments: 600, break: 720, concern: 1000, name: 80, other: 160, shifts: 4, points: 6000, week: 1200 };
   // A weekly timesheet always prints on one page, so its notes and concerns share one allowance.
-  const weekText = data => data.days.reduce((n, d) => n + (d.on ? d.notes.trim().length + d.concernText.trim().length : 0), 0);
+  const said = data => (data.comments || '').trim(); // additional comments about the whole timesheet
+  const weekText = data => data.days.reduce((n, d) => n + (d.on ? d.notes.trim().length + d.concernText.trim().length : 0), said(data).length);
 
   // ---- dates ----
   const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -58,7 +59,7 @@
   // ---- sheet ----
   // A daily sheet has one service day. A weekly sheet has seven, and `on` marks the days worked.
   const emptyDay = on => ({ on, shifts: [{ in: '', out: '', next: false }], tasks: [], other: '', notes: '', concerns: [], concernText: '', cgSig: null, clSig: null });
-  const empty = (type, start) => ({ caregiver: '', client: '', start: start || '', end: type === 'weekly' && start ? addDays(start, 6) : '', cgSig: null, clSig: null, days: type === 'weekly' ? DAYS.map(() => emptyDay(false)) : [emptyDay(true)] });
+  const empty = (type, start) => ({ caregiver: '', client: '', start: start || '', end: type === 'weekly' && start ? addDays(start, 6) : '', comments: '', cgSig: null, clSig: null, days: type === 'weekly' ? DAYS.map(() => emptyDay(false)) : [emptyDay(true)] });
   const dateOf = (type, data, i) => (!data.start ? '' : type === 'weekly' ? addDays(data.start, i) : data.start);
   // How many days the chosen week covers (1 to 7), and the name of each day in it.
   const slots = (type, data) => (type === 'daily' ? 1 : !data.start || !data.end ? 0 : Math.max(0, Math.min(7, Math.round((Date.parse(data.end) - Date.parse(data.start)) / 864e5) + 1)));
@@ -66,9 +67,11 @@
   const dayName = d => (d ? DAYS[weekday(d)] : '');
   const span = (date, s) => {
     if (!date || date < '2000' || date > '2100' || !s.in || !s.out || (!s.next && s.out <= s.in) || (s.next && s.out > s.in)) return null;
-    return [moment(date, s.in), moment(s.next ? addDays(date, 1) : date, s.out)];
+    return [moment(date, s.in), moment(s.next ? addDays(date, 1) : date, s.out), ...(s.brk ? [s.brk] : [])]; // the third number is the unpaid break, in minutes
   };
-  const shiftMin = (date, s) => { const x = span(date, s); return x ? Math.round((x[1] - x[0]) / 60000) : 0; };
+  const paid = x => Math.max(0, Math.round((x[1] - x[0]) / 60000) - (x[2] || 0));
+  const shiftMin = (date, s) => { const x = span(date, s); return x ? paid(x) : 0; };
+  const dayBreak = d => d.shifts.reduce((n, s) => n + (s.brk || 0), 0);
   const dayMin = (type, data, i) => data.days[i].shifts.reduce((n, s) => n + shiftMin(dateOf(type, data, i), s), 0);
   const worked = data => data.days.flatMap((d, i) => (d.on ? [i] : []));
   const totalMin = (type, data) => worked(data).reduce((n, i) => n + dayMin(type, data, i), 0);
@@ -78,11 +81,11 @@
   const spans = (type, data) => worked(data).flatMap(i => data.days[i].shifts.map(s => span(dateOf(type, data, i), s)).filter(Boolean));
   const overlap = (a, b) => a.some(x => b.some(y => x[0] < y[1] && y[0] < x[1]));
   const datesText = (type, data) => (!data.start ? '' : type === 'daily' || !data.end ? fmtUS(data.start) : `${fmtUS(data.start)} to ${fmtUS(data.end)}`);
-  const shiftText = s => `${fmtTime(s.in)} to ${fmtTime(s.out)}${s.next ? ' (next day)' : ''}`;
+  const shiftText = s => `${fmtTime(s.in)} to ${fmtTime(s.out)}${s.next ? ' (next day)' : ''}${s.brk ? `, ${s.brk} min break` : ''}`;
 
   // Fingerprint of what a signature covers. If any of it changes, that signature no longer counts.
   const fp = s => { let a = 0x811c9dc5, b = 0x1b873593; for (let i = 0; i < s.length; i++) { a = Math.imul(a ^ s.charCodeAt(i), 0x01000193); b = Math.imul(b ^ s.charCodeAt(i), 0x5bd1e995) ^ (b >>> 13); } return (a >>> 0).toString(16) + (b >>> 0).toString(16); };
-  const dayKey = (type, data, i) => { const d = data.days[i]; return fp(JSON.stringify([data.caregiver.trim(), data.client.trim(), dateOf(type, data, i), d.shifts.map(s => [s.in, s.out, !!s.next]), TASK_IDS.filter(t => d.tasks.includes(t)), d.other.trim(), d.notes.trim(), CONCERNS.filter(c => d.concerns.includes(c)), d.concernText.trim()])); };
+  const dayKey = (type, data, i) => { const d = data.days[i]; return fp(JSON.stringify([data.caregiver.trim(), data.client.trim(), dateOf(type, data, i), d.shifts.map(s => [s.in, s.out, !!s.next, ...(s.brk ? [s.brk] : [])]), TASK_IDS.filter(t => d.tasks.includes(t)), d.other.trim(), d.notes.trim(), CONCERNS.filter(c => d.concerns.includes(c)), d.concernText.trim(), ...(said(data) ? [said(data)] : [])])); };
   // Each person draws a signature once per timesheet. It is kept once and never copied onto the days. Every service day
   // carries that person's own electronic signature: who, when, and the fingerprint of exactly what they signed for.
   const dropStale = (type, data) => { let n = 0; for (const [f, name] of [['cgSig', data.caregiver], ['clSig', data.client]]) { if (data[f] && nameKey(data[f].who || '') !== nameKey(name)) { data[f] = null; n++; }
@@ -117,9 +120,9 @@
     raw = raw && typeof raw === 'object' ? raw : {}; prev = prev || empty(type);
     const day = v => (isDate(str(v, 10)) ? v : ''), start = day(raw.start), end = type === 'weekly' ? day(raw.end) : '', caregiver = str(raw.caregiver, MAX.name), client = str(raw.client, MAX.name), n = slots(type, { start, end });
     const has = (a, all) => all.filter(x => Array.isArray(a) && a.includes(x));
-    const data = { caregiver, client, start, end, cgSig: null, clSig: null,
+    const data = { caregiver, client, start, end, comments: str(raw.comments, MAX.comments), cgSig: null, clSig: null,
       days: prev.days.map((p, i) => {
-        const r = (Array.isArray(raw.days) && raw.days[i]) || {}, sh = (Array.isArray(r.shifts) ? r.shifts : []).slice(0, MAX.shifts).map(s => ({ in: time(s && s.in), out: time(s && s.out), next: !!(s && s.next === true) }));
+        const r = (Array.isArray(raw.days) && raw.days[i]) || {}, sh = (Array.isArray(r.shifts) ? r.shifts : []).slice(0, MAX.shifts).map(s => ({ in: time(s && s.in), out: time(s && s.out), next: !!(s && s.next === true), ...(s && s.brk > 0 && Number.isFinite(+s.brk) ? { brk: Math.max(1, Math.min(MAX.break, Math.round(+s.brk))) } : {}) }));
         const tasks = has(r.tasks, TASK_IDS);
         return { on: type === 'daily' || (r.on === true && i < n), shifts: sh.length ? sh : emptyDay().shifts, tasks, other: tasks.includes('other') ? str(r.other, MAX.other) : '', notes: str(r.notes, MAX.notes),
           concerns: has(r.concerns, CONCERNS), concernText: str(r.concernText, MAX.concern), cgSig: null, clSig: null };
@@ -153,6 +156,7 @@
     const out = [], nm = (D, i) => `${dayName(dateOf(type, D, i))} ${fmtUS(dateOf(type, D, i))}`, sid = (D, i) => (D.days[i].cgSig ? D.days[i].cgSig.h : dateOf(type, D, i)), times = d => d.shifts.map(shiftText).join(', '), names = l => l.map(t => TASK_NAME[t]).join('; ');
     for (const [k, n] of [['caregiver', 'Caregiver name'], ['client', 'Client name']]) if (a[k].trim() !== b[k].trim()) out.push(`${n}: ${a[k].trim()} changed to ${b[k].trim()}`);
     if (datesText(type, a) !== datesText(type, b)) out.push(`Dates: ${datesText(type, a)} changed to ${datesText(type, b)}`);
+    if (said(a) !== said(b)) out.push('Additional comments changed');
     const pair = worked(b).map(j => [worked(a).find(i => sid(a, i) === sid(b, j)), j]);
     worked(a).filter(i => !pair.some(p => p[0] === i)).forEach(i => out.push(`${nm(a, i)}: day removed (${times(a.days[i])})`));
     pair.forEach(([i, j]) => {
@@ -173,12 +177,13 @@
     const d = data.days[i], date = dateOf(type, data, i), out = [], add = (field, msg) => out.push({ day: i, field, msg }), good = [];
     d.shifts.forEach((s, k) => {
       const n = d.shifts.length > 1 ? ` for shift ${k + 1}` : '';
-      if (!s.in) add(`in${k}`, `Enter Time In${n}`);
-      if (!s.out) add(`out${k}`, `Enter Time Out${n}`);
+      if (!s.in) add(`in${k}`, `Enter the Clock-In Time${n}`);
+      if (!s.out) add(`out${k}`, `Enter the Clock-Out Time${n}`);
       if (!s.in || !s.out) return;
-      if (!s.next && s.out <= s.in) return add(`out${k}`, `Time Out must be later than Time In${n}. If the shift ended the next day, check “Ended the next day”`);
+      if (!s.next && s.out <= s.in) return add(`out${k}`, `Clock-Out Time must be later than Clock-In Time${n}. If the shift ended the next day, check “Ended the next day”`);
       if (s.next && s.out > s.in) return add(`out${k}`, `This shift is longer than 24 hours${n}. Check the times`);
       const x = span(date, s); if (!x) return;
+      if ((s.brk || 0) >= Math.round((x[1] - x[0]) / 60000)) add(`brk${k}`, `Break Time must be shorter than the shift${n}`);
       if (x[1] > nowMs + 60000) add(`out${k}`, `This shift has not ended yet${n}. Sign and submit after it ends, or untick this day`);
       if (overlap([x], good)) add(`in${k}`, `Shift ${k + 1} overlaps another shift`);
       good.push(x);
@@ -203,7 +208,8 @@
     }
     if (data.start && (data.start < '2000-01-01' || data.start > '2099-12-31')) add('date', 'Check the year');
     if (type === 'weekly' && !worked(data).length) add('days', 'Add at least one service day');
-    if (type === 'weekly' && weekText(data) > MAX.week) { const i = worked(data).sort((a, b) => data.days[b].notes.length + data.days[b].concernText.length - data.days[a].notes.length - data.days[a].concernText.length)[0]; out.push({ day: i, field: data.days[i].notes.length >= data.days[i].concernText.length ? 'notes' : 'ctext', msg: `Shorten the notes. The week has ${weekText(data)} characters and one page holds ${MAX.week}. Call the office with anything longer` }); }
+    if (type === 'weekly' && weekText(data) > MAX.week && !worked(data).some(i => data.days[i].notes.length + data.days[i].concernText.length > said(data).length)) add('comments', `Shorten the additional comments. The week has ${weekText(data)} characters and one page holds ${MAX.week}`);
+    else if (type === 'weekly' && weekText(data) > MAX.week && worked(data).length) { const i = worked(data).sort((a, b) => data.days[b].notes.length + data.days[b].concernText.length - data.days[a].notes.length - data.days[a].concernText.length)[0]; out.push({ day: i, field: data.days[i].notes.length >= data.days[i].concernText.length ? 'notes' : 'ctext', msg: `Shorten the notes. The week has ${weekText(data)} characters and one page holds ${MAX.week}. Call the office with anything longer` }); }
     return out;
   };
   const problems = (type, data, nowMs) => headProblems(type, data, nowMs).concat(worked(data).flatMap(i => dayProblems(type, data, i, nowMs)), data.cgSig ? [] : [{ day: null, field: 'cgSig', msg: 'HHA / Caregiver signature is missing' }], data.clSig ? [] : [{ day: null, field: 'clSig', msg: 'Client signature is missing' }]);
@@ -229,6 +235,14 @@
     dates: datesText(rec.type, rec.data), days: worked(rec.data).map(i => dateOf(rec.type, rec.data, i)), minutes: totalMin(rec.type, rec.data), concern: hasConcern(rec.data), corrected: !!rec.office, entered: !!rec.entered, overlap: false, spans: spans(rec.type, rec.data) });
   // A row for the office lists. Daily rows carry their first Time In and last Time Out, worked out from the filed record.
   const listed = r => ({ ...r, in: r.type === 'daily' && r.spans.length ? local(Math.min(...r.spans.map(x => x[0]))).time : '', out: r.type === 'daily' && r.spans.length ? local(Math.max(...r.spans.map(x => x[1]))).time : '', shifts: r.spans.length, spans: undefined });
+  // Expected: every caregiver and client pair the office assigned, or that had a timesheet in the four weeks before. Due Monday at noon after the week ends.
+  const tracker = (week, list, people, clients, nowMs) => {
+    const end = addDays(week, 6), from = addDays(week, -28), due = moment(addDays(week, 8), '12:00'), rows = [];
+    people.forEach(c => { const mine = list.filter(r => r.status !== 'replaced' && nameKey(r.caregiver) === nameKey(c.name)), near = mine.filter(r => r.days.some(d => d >= from && d <= end));
+      new Set([...(c.clients || []), ...near.map(r => r.clientId)]).forEach(id => { const cl = clients.find(f => f.id === id); if (!cl) return; const sheets = mine.filter(r => r.clientId === id && r.days.some(d => d >= week && d <= end));
+        rows.push({ caregiver: c.name, caregiverId: c.id, client: cl.name, clientId: id, sheets, state: sheets.length ? (sheets.some(r => r.status === 'returned') ? 'returned' : 'in') : nowMs >= due ? 'missing' : 'waiting' }); }); });
+    return rows;
+  };
   // ---- payroll: two Sunday to Saturday weeks ----
   const PAY0 = '2026-12-06', payStart = d => addDays(PAY0, Math.floor(Math.round((Date.parse(d) - Date.parse(PAY0)) / 864e5) / 14) * 14), isPay = d => isDate(d) && d >= '2000-01-15' && d < '2099-01-01' && payStart(d) === d;
   const hm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
@@ -244,9 +258,9 @@
       const mine = by.get(nameKey(c.name)) || [], d = rows0[c.id] || {}, weeks = wk.map((w, n) => {
         const last = addDays(w, 6), inW = r => r.spans.filter(x => day(x) >= w && day(x) <= last), sheets = mine.filter(r => inW(r).length), ok = sheets.filter(r => r.status === 'approved'), wait = sheets.filter(r => r.status !== 'approved');
         const typed = d['w' + (n + 1)] || null;
-        return { auto: 0, minutes: 0, typed, approved: ok.length, pending: wait.length, waiting: wait.reduce((m, r) => m + inW(r).reduce((q, x) => q + Math.round((x[1] - x[0]) / 60000), 0), 0), missing: !sheets.length && !typed && nowMs >= moment(addDays(w, 8), '12:00'), none: !sheets.length };
+        return { auto: 0, minutes: 0, typed, approved: ok.length, pending: wait.length, waiting: wait.reduce((m, r) => m + inW(r).reduce((q, x) => q + paid(x), 0), 0), missing: !sheets.length && !typed && nowMs >= moment(addDays(w, 8), '12:00'), none: !sheets.length };
       });
-      let till = 0, same = 0; mine.filter(r => r.status === 'approved').flatMap(r => r.spans).sort((a, b) => a[0] - b[0]).forEach(x => { const from = Math.max(till, x[0]), n = Math.floor(Math.round((Date.parse(day(x)) - Date.parse(start)) / 864e5) / 7), m = Math.max(0, Math.round((x[1] - from) / 60000)); if (from > x[0]) same += Math.round((Math.min(from, x[1]) - x[0]) / 60000); till = Math.max(till, x[1]); if (n === 0 || n === 1) weeks[n].auto += m; });
+      let till = 0, same = 0; mine.filter(r => r.status === 'approved').flatMap(r => r.spans).sort((a, b) => a[0] - b[0]).forEach(x => { const from = Math.max(till, x[0]), n = Math.floor(Math.round((Date.parse(day(x)) - Date.parse(start)) / 864e5) / 7), m = Math.max(0, Math.round((x[1] - from) / 60000) - (x[2] || 0)); if (from > x[0]) same += Math.round((Math.min(from, x[1]) - x[0]) / 60000); till = Math.max(till, x[1]); if (n === 0 || n === 1) weeks[n].auto += m; });
       weeks.forEach(w => { w.minutes = w.typed ? w.typed.minutes : w.auto; });
       const like = people.find(p => p.id !== c.id && similar(p.name, c.name));
       return { id: c.id, name: c.name, weeks, total: weeks[0].minutes + weeks[1].minutes, notes: d.notes || '', same, like: like ? like.name : '', sheets: mine.filter(r => r.status === 'approved').map(r => r.no) };
@@ -279,5 +293,5 @@
 
   return { TZ, DAYS, GROUPS, TASK_IDS, TASK_NAME, CONCERNS, NOTICES, STATEMENT, MAX, addDays, weekday, weekOf, isDate, local, moment, fmtDate, fmtUS, fmtTime, fmtStamp,
     empty, emptyDay, dateOf, slots, slotName, dayName, shiftMin, dayMin, worked, totalMin, dur, dec, totalText, spans, overlap, ended, late, datesText, shiftText, dayKey, dropStale, inkBox, inkPath, clean, finalData, altered, officeFix, officeEntry, officeProblems, payStart, isPay, hm, typedHours, payOpen, payroll, payLate, payEdit, payBrief, clash, clashText, changes, dayProblems, headProblems, problems, hasConcern,
-    weekText, nameKey, similar, fullName, flagOverlaps, summary, listed, subject, fileName, emailText, csv };
+    weekText, nameKey, similar, fullName, flagOverlaps, tracker, said, dayBreak, summary, listed, subject, fileName, emailText, csv };
 });

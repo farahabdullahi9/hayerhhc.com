@@ -62,14 +62,14 @@
       const X = [L, 98, 152, 250, 312, 444, R], hh = 17, lh = i => (data.days[i].shifts.length > 2 ? 7.3 : 8.4), rh = i => Math.max(25, 4 + lh(i) * data.days[i].shifts.length), top = y - 4, stamp = v => { const t = S.local(Date.parse(v)); return `${+t.date.slice(5, 7)}/${+t.date.slice(8)} ${S.fmtTime(t.time)}`; };
       const bot = top + hh + S.DAYS.reduce((n, _, i) => n + (data.days[i].on ? rh(i) : 12), 0);
       doc.save().roundedRect(L, top, W, bot - top, 5).clip().rect(L, top, W, hh).fill(TINT).restore();
-      ['Day', 'Date', 'Time in / Time out', 'Total hours', 'HHA / Caregiver signature', 'Client signature'].forEach((h, i) => { f(true, 8); text(h, X[i], top + 4, X[i + 1] - X[i], { align: 'center' }); });
+      ['Day', 'Date', 'Clock in / Clock out', 'Total hours', 'HHA / Caregiver signature', 'Client signature'].forEach((h, i) => { f(true, 8); text(h, X[i], top + 4, X[i + 1] - X[i], { align: 'center' }); });
       y = top + hh;
       S.DAYS.forEach((_, i) => {
         const name = S.slotName(type, data, i), d = data.days[i], h = d.on ? rh(i) : 12, m = S.dayMin(type, data, i); hl(y, L, R); f(true, d.on ? 8.4 : 7.6, d.on ? INK : '#7b8494'); text(name, L + 5, y + h / 2 - (fixed(i) ? 9 : 5), 60); if (fixed(i)) { f(true, 6.6, RED); text('Corrected', L + 5, y + h / 2 + 2, 60); }
         if (d.on) {
           f(false, 8.2); text(S.fmtUS(S.dateOf(type, data, i)), X[1], y + h / 2 - 5, X[2] - X[1], { align: 'center' });
           d.shifts.forEach((s, k) => fit(`${S.fmtTime(s.in)} to ${S.fmtTime(s.out)}${s.next ? ' +1' : ''}`, X[2] + 2, y + h / 2 - lh(i) / 2 * d.shifts.length + lh(i) * k - .5, X[3] - X[2] - 4, false, d.shifts.length > 2 ? 7 : 8, { align: 'center' }));
-          f(true, 8.2); text(S.dur(m), X[3], y + h / 2 - 9, X[4] - X[3], { align: 'center' }); f(false, 7); text(S.dec(m), X[3], y + h / 2 + 1, X[4] - X[3], { align: 'center' });
+          f(true, 8.2); text(S.dur(m), X[3], y + h / 2 - 9, X[4] - X[3], { align: 'center' }); fit(S.dec(m) + (S.dayBreak(d) ? `, ${S.dayBreak(d)} min break` : ''), X[3] + 1, y + h / 2 + 1, X[4] - X[3] - 4, false, 7, { align: 'center' });
 [[d.cgSig, 4], [d.clSig, 5]]
 .forEach(([s, c]) => { if (!s) { if (typedIn) { f(false, 7.4, '#4a5160'); text('Not signed', X[c], y + h / 2 - 4, X[c + 1] - X[c], { align: 'center' }); } return; } const w = X[c + 1] - X[c] - 6; fit(`E-signed: ${s.by}${s.role === 'representative' ? ' (rep.)' : ''}`, X[c] + 3, y + h / 2 - 9, w, true, 7.4, { align: 'center' }, NAVY); fit(`${stamp(s.at || rec.submittedAt)}${fixed(i) ? ', before correction' : ''}`, X[c] + 3, y + h / 2 + 1, w, false, 7, { align: 'center' }, '#3b4454'); });
         }
@@ -89,7 +89,7 @@
         g[1].forEach(t => { hl(y, L, M, .4); fit(t[0] === 'other' ? 'Other (described in the notes)' : t[1], L + 7, y + kh / 2 - z * .62, tx(0) - L - 10, false, z);
           S.DAYS.forEach((_, i) => { vl(tx(i), y, y + kh); if (data.days[i].on) { doc.save().translate(tx(i) + cw / 2 - 4 * k8, y + kh / 2 - 4 * k8).scale(k8); tick(0, 0, data.days[i].tasks.includes(t[0])); doc.restore(); } }); y += kh; }); });
       doc.roundedRect(L, ty, M - L, tb - ty, 5).lineWidth(1.3).strokeColor(INK).stroke();
-      const NX = M + 7, NW = R - NX, one = v => v.trim().replace(/\s+/g, ' '), items = on.map(i => { const d = data.days[i]; return { n: S.slotName(type, data, i), t: [d.tasks.includes('other') ? 'Other task: ' + one(d.other) + '.' : '', one(d.notes)].filter(Boolean).join(' '), c: d.concerns.length ? `CONCERN REPORTED. ${d.concerns.join(', ')}: ${one(d.concernText)}` : '' }; }).filter(v => v.t || v.c);
+      const NX = M + 7, NW = R - NX, one = v => v.trim().replace(/\s+/g, ' '), items = on.map(i => { const d = data.days[i]; return { n: S.slotName(type, data, i), t: [d.tasks.includes('other') ? 'Other task: ' + one(d.other) + '.' : '', one(d.notes)].filter(Boolean).join(' '), c: d.concerns.length ? `CONCERN REPORTED. ${d.concerns.join(', ')}: ${one(d.concernText)}` : '' }; }).filter(v => v.t || v.c).concat(S.said(data) ? [{ n: 'Additional comments', t: one(S.said(data)), c: '' }] : []);
       doc.save().roundedRect(NX, ty, NW, tb - ty, 5).clip().rect(NX, ty, NW, 16).fill(TINT).restore(); f(true, 9); text('Daily Notes and Concerns', NX + 7, ty + 3, NW);
       const o = { width: NW - 14, lineGap: 0 }, run = (size, go) => { let yy = ty + 20; const put = (b, v, c) => { f(b, size, c); if (go) doc.text(v, NX + 7, yy, o); yy += doc.heightOfString(v, o); }; items.forEach(v => { put(true, v.n, NAVY); if (v.t) put(false, v.t); if (v.c) put(true, v.c, '#9a1c13'); yy += size * .4; }); return yy; };
       let size = 8.6; while (size > 3.4 && run(size) > tb - 2) size -= .1; if (items.length) run(size, true); else { f(false, 8.2, '#4a5160'); text('No notes or concerns entered.', NX + 7, ty + 22, NW - 14); }
@@ -103,11 +103,11 @@
       if (rec.office || typedIn) { officeNote(y - 1); y += 27; }
     } else {
       // ---- one service day, large signatures ----
-      const d = data.days[0], m = S.dayMin(type, data, 0), X = [L, 126, 216, 306, 396, R], hh = 20, rh = 21, top = y, bot = top + hh + rh * d.shifts.length;
+      const d = data.days[0], m = S.dayMin(type, data, 0), X = [L, 116, 196, 276, 376, 446, R], hh = 20, rh = 21, top = y, bot = top + hh + rh * d.shifts.length;
       doc.save().roundedRect(L, top, W, bot - top, 5).clip().rect(L, top, W, hh).fill(TINT).restore();
-      ['Day', 'Date', 'Time in', 'Time out', 'Hours'].forEach((h, i) => { f(true, 9); text(h, X[i], top + 5, X[i + 1] - X[i], { align: 'center' }); });
+      ['Day', 'Date', 'Clock in', 'Clock out', 'Break', 'Hours'].forEach((h, i) => { f(true, 9); text(h, X[i], top + 5, X[i + 1] - X[i], { align: 'center' }); });
       d.shifts.forEach((s, k) => { const yy = top + hh + k * rh, sm = S.shiftMin(data.start, s); hl(yy, L, R);
-        [S.dayName(data.start), data.start ? S.fmtUS(data.start) : '', S.fmtTime(s.in), S.fmtTime(s.out) + (s.next ? ' (next day)' : ''), sm ? `${S.dur(sm)}  (${S.dec(sm)})` : ''].forEach((v, i) => fit(v, X[i] + 2, yy + 5, X[i + 1] - X[i] - 4, i === 0 || i === 4, 9.4, { align: 'center' })); });
+        [S.dayName(data.start), data.start ? S.fmtUS(data.start) : '', S.fmtTime(s.in), S.fmtTime(s.out) + (s.next ? ' (next day)' : ''), s.brk ? `${s.brk} min` : 'None', sm ? `${S.dur(sm)}  (${S.dec(sm)})` : ''].forEach((v, i) => fit(v, X[i] + 2, yy + 5, X[i + 1] - X[i] - 4, i === 0 || i === 5, 9.4, { align: 'center' })); });
       X.slice(1, -1).forEach(x => vl(x, top, bot)); box(top, bot); y = bot + 6;
       box(y, y + 21, R); f(true, 10); text('Total hours worked', L, y + 5, 216, { align: 'right' }); vl(260, y, y + 21); fit(S.totalText(m), 268, y + 5, 300, true, 10.5); y += 30;
       const ty = y, cols = [[0, 1], [2, 4], [3, 5]], cx = [0, 236, 400, W]; let ym = 0;
@@ -138,6 +138,7 @@
         hl(y, L, R, .4); y += 7;
       });
     }
+    if (S.said(data)) { const o = { width: W - 10 }; f(false, 9); const h = 30 + doc.heightOfString(S.said(data), o); if (y + h > 756) next('Additional Comments'); else { f(true, 11); text('Additional Comments', L, y, W); y += 17; } f(false, 9); doc.text(S.said(data), L + 5, y, o); }
   }
   function render(PDFDocument, rec, assets) {
     return new Promise((ok, no) => {

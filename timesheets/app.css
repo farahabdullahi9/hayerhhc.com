@@ -41,7 +41,7 @@ textarea{min-height:104px;resize:vertical;line-height:1.45}
 .side{display:none}
 @media(min-width:1080px){.ed{grid-template-columns:minmax(0,1fr) minmax(0,520px)}.side{display:block}.side>div{position:sticky;top:16px}}
 .sec{display:grid;gap:12px;padding-top:22px}
-.times{display:grid;grid-template-columns:1fr 1fr minmax(76px,auto);gap:12px;align-items:end}
+.times{display:grid;grid-template-columns:1fr 1fr 1fr minmax(76px,auto);gap:12px;align-items:end}
 .hrs{background:var(--sky);border-radius:8px;min-height:48px;padding:4px 12px;text-align:center;line-height:1.2;display:grid;align-content:center}.hrs b{font:600 1.2rem Poppins,sans-serif;color:var(--navy)}.hrs span{font-size:.8125rem}
 .tasks{display:grid;gap:18px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));align-items:start}
 .tasks h3{background:#e6eef8;border-radius:7px;padding:8px 12px;margin-bottom:4px}
@@ -207,3 +207,4 @@ body.portal .site{display:none}body.portal main:has(.office){max-width:none;padd
 @media(max-width:1180px){.payt tfoot tr{background:var(--sky);border:0;border-top:2px solid var(--navy);border-radius:0 0 8px 8px;padding:10px 8px}.payt tfoot td{border:0;background:none;padding:3px 0}.payt tfoot td .mid{grid-column:2}.payt tfoot td:first-child::before,.payt tfoot td:last-child{display:none}.payt tfoot td:first-child{display:block}}
 .bkh tbody tr{cursor:default}
 .how { text-align: left; max-width: 34rem; margin-inline: auto; }
+@media(max-width:760px){.times{grid-template-columns:1fr 1fr}}
