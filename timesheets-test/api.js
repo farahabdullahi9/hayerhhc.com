@@ -1,5 +1,5 @@
 'use strict';
-{ // The Timesheets page on hayerhhc.com talks to the timesheet system in Supabase. This device keeps only random keys: no names, no answers, no password.
+{ // The Timesheets page on hayerhhc.com talks to the private timesheet system. This device keeps only random keys: no names, no answers, no password.
 const BASE = document.querySelector('meta[name=timesheets-server]').content, SESSION = 'hhc-session';
 const store = (s, k, v) => { try { if (v === undefined) return JSON.parse(s.getItem(k)); if (v === null) s.removeItem(k); else s.setItem(k, JSON.stringify(v)); } catch { return null; } };
 let mem = null; const session = v => { if (v === undefined) return store(sessionStorage, SESSION) || mem; mem = v; store(sessionStorage, SESSION, v); }; // closing the tab signs out
