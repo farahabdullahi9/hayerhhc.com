@@ -5,7 +5,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 let user = null, skew = 0, sheet = null, view = '', acts = {}, onInput = null, leave = null;
 const nowMs = () => (H.now ? H.now() : Date.now() + skew);
 const clock = o => { if (o && o.now) skew = o.now - Date.now(); return o; };
-const api = async (m, p, b, k) => { try { return clock(await H.api(m, p, b, k)); } catch (e) { if (e.status === 401 && user) { user = null; signIn('You were signed out to keep records private. Please sign in again.'); } if (e.mustChange) changePassword(); throw e; } };
+let quiet = false; const api = async (m, p, b, k) => { try { return clock(await H.api(m, quiet && m === 'GET' && /^\/office\//.test(p) ? p + (p.includes('?') ? '&' : '?') + 'quiet=1' : p, b, k)); } catch (e) { if (e.status === 401 && user) { user = null; signIn('You were signed out to keep records private. Please sign in again.'); } if (e.mustChange) changePassword(); throw e; } };
 let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 4500); };
 const show = (html, a, inp) => { $('#toast').classList.remove('on'); $('#help').hidden = !['landing', 'edit', 'sent'].includes(view); main.innerHTML = html; document.body.classList.remove('nav'); document.body.classList.toggle('portal', !!user && (view === 'office' || office())); acts = { home, ...a }; /* the logo on every login page goes to Timesheets */ onInput = inp || null; };
 const top = () => { scrollTo(0, 0); const h = main.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } };
@@ -469,11 +469,12 @@ async function submitDays(btn) {
 function madeView(made) {
   view = 'sent'; leave = null; const D = made[0].data, nm = x => S.fileName({ type: 'daily', version: x.version, data: x.data }), wait = made.some(x => x.mail && x.mail.status !== 'sent');
   show(`<div class="stack"><div class="done"><svg viewBox="0 0 92 92" aria-hidden="true"><circle cx="46" cy="46" r="46" fill="#168a5b"/><path d="M26 47l14 14 27-29" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>${H.local ? 'Your PDFs are ready' : `${plural(made.length, 'Daily Timesheet')} submitted`}</h1><p>Thank you, ${esc(D.caregiver.trim().split(' ')[0])}. For client <b>${esc(D.client)}</b>.</p></div>
-    ${H.local ? `<div class="note warn" id="notsent"><b>They have not been sent to the office.</b> ${TAKE}</div>` : `<p class="note ${wait ? 'warn' : 'ok'}">${wait ? 'Saved and filed for the office. Some emails are still waiting and will go out by themselves. You do not need to submit again.' : 'Saved, filed, and emailed to the office.'}</p>`}
+    ${H.local ? `<div class="note warn" id="notsent"><b>They have not been sent to the office.</b> ${TAKE}</div>` : `<p class="note ${wait ? 'warn' : 'ok'}">${wait ? 'Saved and filed for the office. Some emails are still waiting and will go out by themselves. You do not need to submit again.' : 'Saved, filed, and emailed to the office.'}</p>${TEXTIT(made.length)}`}
     <ul class="made">${made.map((x, i) => `<li><span><b>${S.dayName(x.data.start)}, ${S.fmtUS(x.data.start)}</b><br><span class="sm mid">${S.dur(S.totalMin('daily', x.data))}, ID ${x.no}</span></span><span class="row"><button class="btn sm" data-a="dl" data-v="${i}">Download PDF</button>${H.local ? `<button class="btn sm" data-a="open" data-v="${i}">Open to print</button>` : ''}</span></li>`).join('')}</ul>
     ${H.local ? '<button class="btn" data-a="fin">Finish and erase from this website</button><p class="sm mid">On a shared phone or computer, also delete the downloaded PDFs after you print them.</p>' : '<button class="btn" data-a="again">Start a new timesheet</button><button class="btn" data-a="home">Finish</button><p class="note">Need to change something? Call the office at 216-290-6800. They can send you a link to correct it.</p>'}</div>`,
   { home, again: () => { sheet = null; if (location.hash === '#daily') route(); else go('#daily'); }, dl: (i, b) => busy(b, async () => H.myPdf(made[i], nm(made[i]))), open: i => H.openPdf(made[i]), fin: () => { const done = async () => { for (const x of made) await api('DELETE', '/sheets/' + x.id, null, x.key); store(null); go('#timesheets'); toast('Erased from this website.'); }; return made.every(x => H.took(x)) ? done() : ask('Finish without every PDF?', 'You have not downloaded or opened all of them. They will be erased and cannot be brought back.', 'Erase them', done); } }); top();
 }
+const TEXTIT = n => `<p class="note"><b>Download the ${n > 1 ? 'PDFs' : 'PDF'} and text ${n > 1 ? 'them' : 'it'} to the office phone at <a class="num" href="sms:+12167278893">216-727-8893</a>.</b></p>`;
 const step = (ok, t) => `<li class="${ok ? 'y' : ''}">${t}</li>`;
 const steps = m => step(1, 'Saved securely and filed for the office') + step(1, 'PDF created') + (m && m.status === 'sent' ? step(1, H.demo ? 'Emailed to the office (demo: see “Office email” in the yellow bar)' : 'Emailed to the office') : step(0, 'Email to the office is pending. Your timesheet is safe and the system will keep trying. You do not need to submit again.'));
 function sentView() {
@@ -482,7 +483,7 @@ function sentView() {
     <div class="note warn" id="notsent"><b>It has not been sent to the office.</b> ${TAKE}</div>
     <div class="two"><div>${paper(s)}</div><div class="stack"><button class="btn go" data-a="dl">Download PDF</button><button class="btn" data-a="open">Open to print</button><dl><dt>Type</dt><dd>${s.type === 'weekly' ? 'Weekly' : 'Daily'} timesheet</dd><dt>Client</dt><dd>${esc(D.client)}</dd><dt>${s.type === 'weekly' ? 'Week' : 'Service date'}</dt><dd>${S.datesText(s.type, D)}</dd><dt>Total</dt><dd class="num">${S.totalText(S.totalMin(s.type, D))}</dd></dl><button class="btn" data-a="fin">Finish and erase from this website</button><p class="sm mid">On a shared phone or computer, also delete the downloaded PDF after you print it.</p></div></div></div>`,
     { home, dl: (_, b) => busy(b, async () => H.myPdf(s, S.fileName(rec))), open: () => H.openPdf(s), fin: () => { const done = async () => { await api('DELETE', '/sheets/' + s.id, null, s.key); store(null); go('#timesheets'); toast('Erased from this website.'); }; return H.took(s) ? done() : ask('Finish without the PDF?', 'You have not downloaded or opened the PDF. It will be erased and cannot be brought back.', 'Erase it', done); } }); return top(); }
-  show(`<div class="stack"><div class="done"><svg viewBox="0 0 92 92" aria-hidden="true"><circle cx="46" cy="46" r="46" fill="#168a5b"/><path d="M26 47l14 14 27-29" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>Timesheet submitted</h1><p>Thank you, ${esc(D.caregiver.trim().split(' ')[0])}. Your submission ID is <b class="num">${s.no}</b>.</p><ul class="steps" id="steps">${steps(s.mail)}</ul></div>
+  show(`<div class="stack"><div class="done"><svg viewBox="0 0 92 92" aria-hidden="true"><circle cx="46" cy="46" r="46" fill="#168a5b"/><path d="M26 47l14 14 27-29" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>Timesheet submitted</h1><p>Thank you, ${esc(D.caregiver.trim().split(' ')[0])}. Your submission ID is <b class="num">${s.no}</b>.</p><ul class="steps" id="steps">${steps(s.mail)}</ul>${TEXTIT(1)}</div>
     <div class="two"><div>${paper(s)}</div><div class="stack"><dl><dt>Type</dt><dd>${s.type === 'weekly' ? 'Weekly' : 'Daily'} timesheet</dd><dt>Client</dt><dd>${esc(D.client)}</dd><dt>${s.type === 'weekly' ? 'Week' : 'Service date'}</dt><dd>${S.datesText(s.type, D)}</dd><dt>Total</dt><dd class="num">${S.totalText(S.totalMin(s.type, D))}</dd><dt>Submitted</dt><dd>${S.fmtStamp(s.submittedAt)}</dd></dl>
     <button class="btn go" data-a="dl">Download PDF</button><p class="sm mid">Your copy is available for 30 minutes on this device.</p>${kindOf === 'fix' ? '' : '<button class="btn" data-a="again">Start a new timesheet</button>'}<button class="btn" data-a="home">Finish</button><p class="note">Need to change something? Call the office at 216-290-6800. They can send you a link to correct it.</p></div></div></div>`,
   { home, again: () => go('#' + s.type), dl: (_, b) => busy(b, async () => H.myPdf(s, S.fileName(rec))) }); top();
@@ -518,7 +519,7 @@ const nameOf = r => S.fileName({ type: r.type, version: r.version, data: { clien
 const openPdf = (id, b, dl) => busy(b, () => { const r = data.records.find(x => x.id === id); return H.pdf(id, nameOf(r), dl); });
 const rowActs = { open: id => go('#office-rec-' + id), pdf: (id, b) => openPdf(id, b), dl: (id, b) => openPdf(id, b, true) };
 function shell(on, html, a, inp) {
-  view = 'office'; const badge = { clients: unknown().all.length };
+  view = 'office'; drawn = data.pulse; const badge = { clients: unknown().all.length };
   show(`<div class="office"><nav class="menu" aria-label="Office portal">${SECTIONS.map(([k, n, ic]) => `<button data-a="sec" data-v="${k}" ${k === on ? 'aria-current="page"' : ''}>${ICON[ic]}<span>${n}</span>${badge[k] ? `<span class="tag warn" title="Waiting in UNKNOWN TIMESHEETS">${badge[k]}</span>` : ''}</button>`).join('')}</nav><div class="pane">${html}</div></div>`,
     { sec: k => { filt = {}; go(k ? '#office-' + k : '#office'); }, ...rowActs, ...a }, inp && ((el, t) => { if (el.type !== 'search' || t !== 'change') return inp(el, t); })); badges(); // a search box already updates while typing; redrawing again when it loses focus would swallow the click that follows
 }
@@ -759,7 +760,7 @@ function profile(s) {
 }
 async function officeRoute(h) {
   if (!user) return signIn(); if (user.mustChange) return changePassword();
-  const p = h.replace(/^office-?/, ''), m = /^(rec|folder|fix|cg)-([0-9a-f-]{36})(?:-(daily|weekly|all|search|caregivers))?$/.exec(p); await reload();
+  const p = h.replace(/^office-?/, ''), m = /^(rec|folder|fix|cg)-([0-9a-f-]{36})(?:-(daily|weekly|all|search|caregivers))?$/.exec(p); await reload(); if (quiet && !still()) return; // someone began typing: try again at the next check
   const ad = /^add-(daily|weekly)-([0-9a-f-]{36})$/.exec(p); if (ad) return addSheet(ad[2], ad[1]);
   const py = /^payroll(?:-(history|\d{4}-\d\d-\d\d))?$/.exec(p); if (py) { await paying; return payroll(py[1]); }
   if (m && m[1] === 'fix') return correct(await api('GET', '/office/subs/' + m[2]));
@@ -786,6 +787,20 @@ async function route() {
 addEventListener('hashchange', route);
 $('#menu').onclick = () => { const o = $('#nl').classList.toggle('on'); $('#menu').setAttribute('aria-expanded', o); };
 document.querySelectorAll('.site a').forEach(a => { a.addEventListener('click', e => { if (a.id === 'nt') { e.preventDefault(); go('#timesheets'); } else if (H.other) { e.preventDefault(); H.other(a.textContent.trim()); } }); });
+// Every open office page keeps itself up to date: a change made on any phone or computer shows here within seconds.
+// It waits while someone is typing, choosing or reading a pop-up, so nothing they are doing is lost.
+let drawn = '', pulsing = false;
+const still = () => view === 'office' && !dlg.open && !main.inert && !leave && !document.hidden && !main.querySelector('#rf:not([hidden]),#lnk') && !(document.activeElement && main.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
+const LIVE = /^#office(-(clients|folders|caregivers|tracker|daily|weekly|all|search|email|payroll.*|folder-.*|rec-.*))?$/;
+async function news() {
+  if (H.demo || H.local || pulsing || !user || user.mustChange || document.hidden || view !== 'office') return; pulsing = true;
+  try {
+    const { v } = await api('GET', '/office/pulse'), h = location.hash; if (v === drawn || !LIVE.test(h) || !still()) return;
+    const rec = /^#office-rec-(.{36})/.exec(h), row = () => rec && JSON.stringify(data.records.find(r => r.id === rec[1])), was = row(); quiet = true; if (rec) { await reload(); if (row() === was) { drawn = data.pulse; return; } }
+    const y = scrollY; await officeRoute(h.slice(1)); if (location.hash !== h) route(); else scrollTo(0, y);
+  } catch {} finally { quiet = false; pulsing = false; }
+}
+setInterval(news, 5000); document.addEventListener('visibilitychange', () => { if (!document.hidden) news(); });
 H.route = route; H.go = go; H.toast = toast; H.park = () => { document.body.classList.remove('portal', 'nav'); sheet = null; leave = null; view = 'parked'; acts = {}; onInput = null; }; H.user = u => { user = u; who(); };
 H.current = () => ({ sheet, openDay, view, user, redraw: d => { if (d !== undefined) openDay = d; editor(); changed(); } });
 if (!H.demo) api('GET', '/me').then(r => { user = r.user || null; who(); }, () => {}).then(route);
