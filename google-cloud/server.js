@@ -518,7 +518,7 @@ var require_sheet = __commonJS({
         const { type, data } = rec, con = worked(data).filter((i) => data.days[i].concerns.length), nm = (i) => `${slotName(type, data, i)} ${fmtUS(dateOf(type, data, i))}`;
         return [
           ...rec.entered ? [`ENTERED BY THE OFFICE: ${rec.entered.by}, ${fmtStamp(rec.entered.at)}`, `Reason: ${rec.entered.reason}`, "Not signed electronically by the caregiver or the client.", ""] : [],
-          ...rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, `Reason: ${rec.office.reason}`, ...rec.office.changes, ""] : [],
+          ...rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...rec.office.reason ? [`Reason: ${rec.office.reason}`] : [], ...rec.office.changes, ""] : [],
           ...con.length ? ["CONCERN REPORTED:", ...con.map((i) => `${nm(i)}: ${data.days[i].concerns.join(", ")}. ${data.days[i].concernText.trim()}`), ""] : [],
           `Client: ${data.client.trim()}`,
           `HHA / Caregiver: ${data.caregiver.trim()}`,
@@ -697,10 +697,10 @@ var require_pdf = __commonJS({
         const signer = (s) => !s ? "Not signed" : `${s.by}${s.role === "representative" ? " (authorized representative)" : ""}`;
         const fixed = (i) => !!rec.office && S.altered(type, data, i), RED = "#9a1c13";
         const typedIn = rec.entered, officeNote = (yy) => {
-          const any = on.some(fixed), o2 = rec.office || typedIn;
-          doc.roundedRect(L, yy, W, 24, 4).lineWidth(1).strokeColor(RED).stroke();
-          fit(typedIn ? `Entered by the office: ${typedIn.by}, ${S.fmtStamp(typedIn.at)}. Not signed electronically.${rec.office ? ` Corrected by ${o2.by}, ${S.fmtStamp(o2.at)}.` : ""}` : `Corrected by the office: ${o2.by}, ${S.fmtStamp(o2.at)}. ${any ? weekly ? "Days marked “Corrected” were changed after signing. Their signatures are the originals." : "This timesheet was changed after signing. Its signatures are the originals." : "Every day matches what was signed."}`, L + 6, yy + 3, W - 14, true, 7.4, {}, RED);
-          fit(`Reason: ${o2.reason.replace(/\s+/g, " ")}`, L + 6, yy + 13, W - 14, false, 7.4);
+          const any = on.some(fixed), o2 = rec.office || typedIn, why = rec.office && rec.office.reason || typedIn && typedIn.reason || "", h = why ? 24 : 15;
+          doc.roundedRect(L, yy, W, h, 4).lineWidth(1).strokeColor(RED).stroke();
+          fit(typedIn ? `Entered by the office: ${typedIn.by}, ${S.fmtStamp(typedIn.at)}. Not signed electronically.${rec.office ? ` Corrected by ${o2.by}, ${S.fmtStamp(o2.at)}.` : ""}` : `Corrected by the office: ${o2.by}, ${S.fmtStamp(o2.at)}. ${any ? weekly ? "Days marked “Corrected” were changed after signing. Their signatures are the originals." : "This timesheet was changed after signing. Its signatures are the originals." : "Every day matches what was signed."}`, L + 6, yy + (why ? 3 : 4), W - 14, true, 7.4, {}, RED);
+          if (why) fit(`Reason: ${why.replace(/\s+/g, " ")}`, L + 6, yy + 13, W - 14, false, 7.4);
         };
         let y;
         if (rec.demo) fit("DEMO, sample data", L, 776, W, false, 6.8, { align: "center" }, "#4a5160");
@@ -1537,7 +1537,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
       api.post("/office/subs/:id/approve", admin, decide("approved"));
       api.post("/office/subs/:id/return", admin, decide("returned"));
       api.post("/office/subs/:id/correct", admin, async (req, res) => {
-        const reason = text(req.body.reason, 200, "A reason for the correction");
+        const reason = req.body.reason ? text(req.body.reason, 200, "A reason for the correction") : "";
         const id = await tx(async (db) => {
           await q("select pg_advisory_xact_lock(7001)", [], db);
           const b = await sub(req, db), [s] = await q("select * from sheets where id=$1 for update", [b.sheet_id], db);
