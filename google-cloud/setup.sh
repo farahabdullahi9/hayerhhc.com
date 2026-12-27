@@ -2,7 +2,7 @@
 # Sets up Hayer Home Healthcare Timesheets on Google Cloud. Run it in Cloud Shell. Safe to run again: finished steps are skipped.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); REGION=us-central1; DB=hts-db; APP=hayer-timesheets; SENDER=info@hayerhhc.com; SAVED=$HOME/.hayer-timesheets
-SITE=https://hayerhhc.com/timesheets-test
+SITE=https://hayerhhc.com/timesheets
 say() { printf '\n\033[1;34m%s\033[0m\n' "$*"; }
 stop() { trap - ERR; printf '\n\033[1;31mSTOPPED: %s\033[0m\nNothing was deleted. After fixing this, run the same command again.\n' "$*"; exit 1; }
 trap 'stop "a step did not finish. Send Claude a screenshot of the lines above."' ERR
