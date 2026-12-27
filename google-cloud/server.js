@@ -1341,7 +1341,7 @@ var require_messages = __commonJS({
       };
       return { save, run: () => running = running || work().finally(() => {
         running = null;
-      }), tidy: () => q(`delete from messages where status='sent' and sent_at<now()-interval '90 days'`) };
+      }) };
     };
   }
 });
@@ -2191,7 +2191,6 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         res.json(await settings(req));
       });
       const tidy = async () => {
-        await site.tidy();
         await q("delete from sheets where version=0 and key_expires<now()");
         if (H) await q("delete from rates where until<now()");
       };
@@ -2385,7 +2384,7 @@ create table if not exists outbox(
 -- Set only when the email service itself reports that the message reached the mailbox.
 alter table outbox add column if not exists delivered_at timestamptz;
 create index if not exists outbox_by_submission on outbox(submission_id, id desc);
--- Care requests and job applications from the website. Locked like every other record; removed 90 days after they were emailed.
+-- Care requests and job applications from the website. Locked like every other record, and never deleted by the system.
 create table if not exists messages(id uuid primary key, body bytea not null, status text not null default 'pending' check(status in('pending','sent')), attempts int not null default 0,
   next_at timestamptz not null default now(), created_at timestamptz not null default now(), sent_at timestamptz);
 create index if not exists messages_waiting on messages(next_at) where status='pending';
