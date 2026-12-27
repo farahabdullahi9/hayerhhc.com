@@ -44,12 +44,18 @@ create table if not exists payroll_history(start date primary key, record bytea 
 create table if not exists backup_runs(id bigserial primary key, kind text not null check(kind in('daily','manual','before-update','restore-test')), status text not null check(status in('requested','running','success','attention','failed')),
   started_at timestamptz not null default now(), finished_at timestamptz, message text not null default '', info jsonb not null default '{}');
 create table if not exists backup_state(id int primary key check(id=1), seen_at timestamptz not null, next_at timestamptz not null, places jsonb not null);
+-- The Recycle Bin. Deleted records wait here, complete and locked, until an administrator restores them or deletes them permanently.
+create table if not exists bin(id uuid primary key, kind text not null check(kind in('timesheet','client','folder','caregiver','payroll')), ref uuid not null, by_id bigint not null, by_name text not null, at timestamptz not null, info bytea not null, data bytea not null);
+create table if not exists bin_docs(submission_id uuid primary key, bin_id uuid not null references bin on delete cascade, pdf bytea not null, sha256 text not null);
+create index if not exists bin_docs_by_bin on bin_docs(bin_id);
 create table if not exists audit(id bigserial primary key, at timestamptz not null default now(), admin_id bigint, action text not null, target text, ip text);
 create or replace function never_change() returns trigger language plpgsql as $$ begin
-  if tg_op='DELETE' and tg_table_name in('submissions','documents','decisions') and coalesce(current_setting('hts.delete', true),'')='on' then return old; end if; raise exception '% records are permanent', tg_table_name; end $$;
+  if tg_op='DELETE' and tg_table_name in('submissions','documents','decisions','bin','bin_docs') and coalesce(current_setting('hts.delete', true),'')='on' then return old; end if; raise exception '% records are permanent', tg_table_name; end $$;
 create or replace trigger keep_submissions before update or delete on submissions for each row execute function never_change();
 create or replace trigger keep_documents before update or delete on documents for each row execute function never_change();
 create or replace trigger keep_decisions before update or delete on decisions for each row execute function never_change();
+create or replace trigger keep_bin before update or delete on bin for each row execute function never_change();
+create or replace trigger keep_bin_docs before update or delete on bin_docs for each row execute function never_change();
 create or replace trigger keep_payroll before update or delete on payroll_history for each row execute function never_change();
 create or replace trigger keep_audit before update or delete on audit for each row execute function never_change();
 
@@ -73,6 +79,8 @@ alter table payroll_history enable row level security;
 alter table backup_runs enable row level security;
 alter table backup_state enable row level security;
 alter table audit enable row level security;
+alter table bin enable row level security;
+alter table bin_docs enable row level security;
 alter table config enable row level security;
 alter table rates enable row level security;
 set search_path=public;

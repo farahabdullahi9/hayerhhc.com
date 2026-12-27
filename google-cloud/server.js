@@ -1131,6 +1131,152 @@ Office portal: ${cfg.publicUrl}/#office`, attachments: [{ filename: S.fileName(r
   }
 });
 
+// ../server/src/bin.js
+var require_bin = __commonJS({
+  "../server/src/bin.js"(exports2, module2) {
+    "use strict";
+    var { randomUUID } = require("crypto");
+    var S = require_sheet();
+    module2.exports = ({ q, vault, audit, folders, spell, claim, Stop, pay, now }) => {
+      const grab = async (sql, args, db) => (await q(`select to_jsonb(x) j from (${sql}) x`, args, db)).map((r) => r.j);
+      const put = async (t, rows, db) => {
+        if (rows.length) await q(`insert into ${t} select * from jsonb_populate_recordset(null::${t}, $1::jsonb)`, [JSON.stringify(rows)], db);
+      };
+      const may = (on, db) => q(`select set_config('hts.delete',$1,true)`, [on ? "on" : ""], db), info = (r) => vault.open(r.info, "bin:" + r.id), cgInfo = (r) => vault.open(r.info, "cg:" + r.id);
+      const trail = (l, id) => {
+        const f = l.find((x) => x.id === id);
+        return f ? (f.parent ? trail(l, f.parent) + " / " : "") + f.name : "";
+      };
+      const list = async (db) => (await q("select id, kind, at, by_name, info from bin order by at desc, id", [], db)).map((r) => ({ id: r.id, kind: r.kind, at: r.at, by: r.by_name, ...info(r) }));
+      const tidy = async (db) => {
+        for (const c of await q(`select id, info from caregivers c where not exists(select 1 from sheets s where s.caregiver_key=c.name_key) and not exists(select 1 from bin b where b.kind='caregiver' and b.ref=c.id)`, [], db)) if (cgInfo(c).gone) await q("delete from caregivers where id=$1", [c.id], db);
+      };
+      async function keep(req, db, { kind, ref, show, ids = [], tree = [], extra = {} }) {
+        const id = randomUUID(), l = await folders(db), data = { sheets: await grab("select * from sheets where id=any($1)", [ids], db), submissions: await grab("select * from submissions where sheet_id=any($1) order by version", [ids], db), ...extra };
+        for (const t of ["decisions", "outbox"]) data[t] = await grab(`select * from ${t} where submission_id in(select id from submissions where sheet_id=any($1))`, [ids], db);
+        const home = /* @__PURE__ */ new Set();
+        for (let f of [...tree, ...data.sheets.map((s) => s.folder_id)]) for (; f && !home.has(f); f = (l.find((x) => x.id === f) || {}).parent) home.add(f);
+        data.folders = await grab(`select * from folders where id=any($1) and kind<>'unknown'`, [[...home]], db);
+        data.spellings = await grab("select * from spellings where folder_id=any($1)", [data.folders.map((f) => f.id)], db);
+        if (tree.length) {
+          data.hints = await grab("select id sheet, suggest folder from sheets where suggest=any($1) and id<>all($2)", [tree, ids], db);
+          data.links = (await q("select id, info from caregivers", [], db)).flatMap((c) => (cgInfo(c).clients || []).filter((f) => tree.includes(f)).map((folder) => ({ cg: c.id, folder })));
+        }
+        const at = new Map(data.sheets.map((s) => [s.id, s])), items = data.submissions.filter((b) => at.get(b.sheet_id).version === b.version).map((b) => {
+          const s = vault.open(Buffer.from(b.summary.slice(2), "hex"), "sum:" + b.id), x = at.get(b.sheet_id);
+          return { client: s.client, caregiver: s.caregiver, type: s.type, dates: s.dates, minutes: s.minutes, no: s.no, status: x.status, versions: x.version, folder: trail(l, x.folder_id) };
+        });
+        await q("insert into bin(id,kind,ref,by_id,by_name,at,info,data) values($1,$2,$3,$4,$5,$6,$7,$8)", [id, kind, ref, req.user.id, req.user.name, new Date(now()), vault.seal({ ...show, items }, "bin:" + id), vault.seal(data, "bindata:" + id)], db);
+        await q("insert into bin_docs(submission_id,bin_id,pdf,sha256) select submission_id,$2,pdf,sha256 from documents where submission_id in(select id from submissions where sheet_id=any($1))", [ids, id], db);
+        if (ids.length) {
+          await may(true, db);
+          for (const t of ["outbox", "decisions", "documents"]) await q(`delete from ${t} where submission_id in(select id from submissions where sheet_id=any($1))`, [ids], db);
+          await q("delete from submissions where sheet_id=any($1)", [ids], db);
+          await q("delete from sheets where id=any($1)", [ids], db);
+          await may(false, db);
+          for (const x of items) await audit(req, "moved timesheet to Recycle Bin", x.no, db);
+        }
+        if (tree.length) await q("delete from folders where id=any($1)", [tree], db);
+        return id;
+      }
+      const take = async (id, db) => {
+        const [r] = /^[0-9a-f-]{36}$/i.test(id || "") ? await q("select * from bin where id=$1 for update", [id], db) : [];
+        if (!r) throw new Stop(404, "That is no longer in the Recycle Bin");
+        return r;
+      };
+      const drop = async (ids, db) => {
+        await may(true, db);
+        await q("delete from bin where id=any($1)", [ids], db);
+        await may(false, db);
+        await tidy(db);
+      };
+      async function restore(req, db, id) {
+        const r = await take(id, db), show = info(r), data = vault.open(r.data, "bindata:" + r.id), notes = [], l = await folders(db), map = new Map(l.map((f) => [f.id, f.id])), made = /* @__PURE__ */ new Set();
+        const todo = [...data.folders];
+        while (todo.length) {
+          const i = todo.findIndex((f2) => !f2.parent || map.has(f2.parent) || !todo.some((x) => x.id === f2.parent)), f = todo.splice(Math.max(i, 0), 1)[0];
+          if (l.some((x) => x.id === f.id)) continue;
+          const name = vault.open(Buffer.from(f.name.slice(2), "hex"), "folder:" + f.id), parent = map.get(f.parent) || null, [own] = f.kind === "client" ? await q("select folder_id from spellings where name_key=$1", [spell(name)], db) : [];
+          const twin = own ? own.folder_id : f.kind === "custom" ? (l.find((x) => x.kind === "custom" && (x.parent || null) === parent && S.nameKey(x.name) === S.nameKey(name)) || {}).id : null;
+          if (twin) {
+            map.set(f.id, twin);
+            notes.push(`A folder named ${name} was already there, so everything went into it.`);
+          } else {
+            await put("folders", [{ ...f, parent }], db);
+            l.push({ id: f.id, kind: f.kind, name, parent });
+            map.set(f.id, f.id);
+          }
+          made.add(f.id);
+        }
+        for (const s of data.spellings) if (made.has(s.folder_id)) await q("insert into spellings values($1,$2) on conflict do nothing", [s.name_key, map.get(s.folder_id)], db);
+        await put("sheets", data.sheets.map((s) => ({ ...s, folder_id: map.get(s.folder_id) || s.folder_id, suggest: map.get(s.suggest) || null })), db);
+        await put("submissions", data.submissions, db);
+        await q("insert into documents(submission_id,pdf,sha256) select submission_id,pdf,sha256 from bin_docs where bin_id=$1", [r.id], db);
+        await put("decisions", data.decisions, db);
+        await put("outbox", data.outbox, db);
+        for (const h of data.hints || []) await q(`update sheets set suggest=$2 where id=$1 and suggest is null and why='similar'`, [h.sheet, map.get(h.folder)], db);
+        for (const f of data.folders) if (f.kind === "client" && made.has(f.id) && await claim(map.get(f.id), db)) notes.push("Timesheets that were waiting under this name went into the folder too.");
+        for (const k of data.links || []) {
+          const [c] = await q("select * from caregivers where id=$1", [k.cg], db), x = c && cgInfo(c), to = map.get(k.folder);
+          if (x && !x.gone && !x.clients.includes(to)) await q("update caregivers set info=$2, updated_at=now() where id=$1", [c.id, vault.seal({ ...x, clients: [...x.clients, to] }, "cg:" + c.id)], db);
+        }
+        if (data.caregiver) await person(data, notes, db);
+        if (r.kind === "payroll") await payName(r, show, data, notes, db);
+        await drop([r.id], db);
+        await audit(req, `restored ${r.kind} from Recycle Bin`, r.kind === "timesheet" && show.items[0] ? show.items[0].no : r.ref, db);
+        return { note: [...new Set(notes)].join(" ") };
+      }
+      async function person({ caregiver: c, pay: saved = {} }, notes, db) {
+        const old = vault.open(Buffer.from(c.info.slice(2), "hex"), "cg:" + c.id), [live] = await q("select * from caregivers where name_key=$1 for update", [c.name_key], db), n = live && cgInfo(live), done = await pay.done(db);
+        let id = c.id, x = old;
+        if (live && !n.gone) {
+          const text = [...new Set([n.notes, old.notes].filter(Boolean))].join("\n");
+          x = { ...old, phone: n.phone || old.phone, email: n.email || old.email, notes: text.slice(0, 500), clients: [.../* @__PURE__ */ new Set([...n.clients, ...old.clients])] };
+          notes.push(`${old.name} had been added again, so the two records are now one.`);
+          if (done.some((h) => h.rows.some((p) => p.id === live.id))) id = live.id;
+        }
+        if (live) await q("delete from caregivers where id=$1", [live.id], db);
+        await q("insert into caregivers(id,name_key,info) values($1,$2,$3)", [id, c.name_key, vault.seal(x, "cg:" + id)], db);
+        const starts = /* @__PURE__ */ new Set([...Object.keys(saved), ...await pay.starts(db)]);
+        for (const s of starts) {
+          if (done.some((h) => h.start === s)) {
+            notes.push("Payroll hours typed for a finished pay period were not changed.");
+            continue;
+          }
+          const d = { rows: {}, ...await pay.draft(s, db) }, was = d.rows[id], newer = live && live.id !== id ? d.rows[live.id] : void 0;
+          if (!saved[s] && !newer) continue;
+          if (newer) delete d.rows[live.id];
+          d.rows[id] = { ...saved[s], ...was, ...newer };
+          await pay.save(s, d, db);
+        }
+      }
+      async function payName(r, show, data, notes, db) {
+        let [c] = await q("select * from caregivers where id=$1", [r.ref], db);
+        if (!c) [c] = await q("select * from caregivers where name_key=$1", [vault.index(S.nameKey(show.name))], db);
+        if (!c || cgInfo(c).gone) throw new Stop(409, `Restore the caregiver ${show.name} first. Then restore this payroll entry.`);
+        const done = await pay.done(db), late = done.some((h) => h.start === data.start), start = late ? S.payOpen(done.map((h) => h.start), now()) : data.start, d = { rows: {}, ...await pay.draft(start, db) };
+        if (late) notes.push("That pay period is finished and cannot change, so the name is back on the payroll that is open now.");
+        d.rows[c.id] = { ...late ? {} : data.row, ...late ? d.rows[c.id] : {}, off: false };
+        await pay.save(start, d, db);
+      }
+      const erase = async (req, db, id) => {
+        const r = await take(id, db), show = info(r);
+        await drop([r.id], db);
+        await audit(req, `permanently deleted ${r.kind}`, r.kind === "timesheet" && show.items[0] ? show.items[0].no : r.ref, db);
+      };
+      const empty = async (req, db, ids) => {
+        const have = (await q("select id from bin for update", [], db)).map((r) => r.id), want = new Set(Array.isArray(ids) ? ids : []);
+        if (have.length !== want.size || have.some((x) => !want.has(x))) throw new Stop(409, "The Recycle Bin changed while you were looking. Check it again, then empty it.");
+        for (const x of have) await erase(req, db, x);
+      };
+      const payEntry = async (ref, start, db) => {
+        for (const r of await q(`select id, info from bin where kind='payroll' and ref=$1 order by at desc`, [ref], db)) if (info(r).start === start) return r.id;
+      };
+      return { list, keep, restore, erase, empty, payEntry, tidy };
+    };
+  }
+});
+
 // ../server/src/app.js
 var require_app = __commonJS({
   "../server/src/app.js"(exports2, module2) {
@@ -1148,6 +1294,7 @@ var require_app = __commonJS({
     var Pdf = require_pdf();
     var sec = require_secure();
     var makeMail = require_mail();
+    var makeBin = require_bin();
     var PUB = path2.join(__dirname, "../public");
     var local = () => ({ body: fs2.readFileSync(PUB + "/fonts/Inter_400Regular.ttf"), bold: fs2.readFileSync(PUB + "/fonts/Inter_700Bold.ttf"), script: fs2.readFileSync(PUB + "/fonts/Whisper_400Regular.ttf"), logo: fs2.readFileSync(PUB + "/logo.png") });
     var Stop = class extends Error {
@@ -1326,7 +1473,19 @@ var require_app = __commonJS({
         if (!S.fullName(name)) return { id: UNKNOWN, why: "name" };
         const like = (await allFolders(db)).find((c) => c.kind === "client" && S.similar(c.name, name));
         if (like) return { id: UNKNOWN, why: "similar", suggest: like.id };
-        return { id: await newFolder("client", name, null, db) };
+        return { id: UNKNOWN, why: "new" };
+      };
+      const claim = async (id, db) => {
+        const f = (await allFolders(db)).find((x) => x.id === id), keys = new Set((await q("select name_key from spellings where folder_id=$1", [id], db)).map((x) => x.name_key));
+        let moved = 0;
+        for (const w of await q("select s.id, s.why, s.suggest, b.id sub, b.summary from sheets s join submissions b on b.sheet_id=s.id and b.version=s.version where s.folder_id=$1", [UNKNOWN], db)) {
+          const n = vault.open(w.summary, "sum:" + w.sub).client;
+          if (keys.has(spell(n))) {
+            await q("update sheets set folder_id=$2, why=null, suggest=null where id=$1", [w.id, id], db);
+            moved++;
+          } else if (!w.suggest && w.why !== "name" && S.similar(f.name, n)) await q(`update sheets set why='similar', suggest=$2 where id=$1`, [w.id, id], db);
+        }
+        return moved;
       };
       const fileIt = async (req, db, r, data, office, entered, folder) => {
         const last = r.version ? await lastSub(r.id, db) : null, was = last && vault.open(last.record, last.id).data.client, key = vault.index(S.nameKey(data.caregiver)), spans = S.spans(r.type, data);
@@ -1511,6 +1670,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
       (select concat(count(*), max(updated_at)) from caregivers),
       (select concat(count(*), max(updated_at)) from payroll_open),
       (select concat(count(*), max(finished_at)) from payroll_history),
+      (select concat(count(*), max(at)) from bin),
       (select md5(string_agg(value::text, ',' order by id)) from office_prefs))) as v`);
         return x.v;
       };
@@ -1527,6 +1687,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
           records: list,
           folders: await allFolders(),
           caregivers: await staff(list),
+          bin: await bin.list(),
           unfinished: drafts.map((r) => ({ type: r.type, caregiver: r.data.caregiver, client: r.data.client, dates: S.datesText(r.type, r.data), updatedAt: r.updatedAt }))
         };
       };
@@ -1653,7 +1814,30 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         unique(l, null, name, parent);
         const id = await newFolder(kind, name, parent, db);
         await audit(req, "created folder", id, db);
-        return { id };
+        return { id, moved: kind === "client" ? await claim(id, db) : 0 };
+      }));
+      api.post("/office/clients", admin, filing(async (req, db) => {
+        const names = [...new Set((Array.isArray(req.body.names) ? req.body.names : []).map((n) => neat(String(n))).filter(Boolean))].map((n) => {
+          const m = /^([^,]+),\s*([^,]+)$/.exec(n);
+          return m && !/^(jr|sr|i{1,3}|iv|v|md|rn)\.?$/i.test(m[2]) ? `${m[2]} ${m[1]}` : n;
+        }), skipped = [];
+        let made = 0, moved = 0;
+        if (!names.length) throw new Stop(400, "Enter at least one client name");
+        if (names.length > 500) throw new Stop(400, "Add up to 500 clients at a time");
+        for (const name of names) {
+          try {
+            if (name.length > S.MAX.name) throw new Stop(400, "That name is too long");
+            unique(await allFolders(db), null, name, null);
+            const id = await newFolder("client", name, null, db);
+            await audit(req, "created folder", id, db);
+            made++;
+            moved += await claim(id, db);
+          } catch (e) {
+            if (!(e instanceof Stop)) throw e;
+            skipped.push({ name, why: e.message });
+          }
+        }
+        return { made, moved, skipped };
       }));
       api.put("/office/folders/:id", admin, filing(async (req, db, l) => {
         const f = pick(l, req.params.id);
@@ -1666,62 +1850,66 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         }
         await q("update folders set name=$2, parent=$3 where id=$1", [f.id, vault.seal(neat(name), "folder:" + f.id), parent], db);
         await audit(req, S.nameKey(name) === S.nameKey(f.name) ? "moved folder" : "renamed folder", f.id, db);
+        return { moved: f.kind === "client" ? await claim(f.id, db) : 0 };
       }));
       api.delete("/office/folders/:id", admin, filing(async (req, db, l) => {
         const f = pick(l, req.params.id);
         if (f.kind === "unknown" || l.some((x) => x.parent === f.id) || (await q("select 1 from sheets where folder_id=$1 limit 1", [f.id], db)).length) throw new Stop(409, "Only an empty folder can be removed. Move what is inside first.");
-        await q("delete from folders where id=$1", [f.id], db);
-        await audit(req, "removed empty folder", f.id, db);
+        await binFolder(f, l, 0, req, db);
       }));
-      const purge = async (ids, req, db) => {
-        if (!ids.length) return;
-        await q(`select set_config('hts.delete','on',true)`, [], db);
-        const nos = await q("select no from submissions where sheet_id=any($1) order by submitted_at", [ids], db);
-        for (const t of ["outbox", "decisions", "documents"]) await q(`delete from ${t} where submission_id in(select id from submissions where sheet_id=any($1))`, [ids], db);
-        await q("delete from submissions where sheet_id=any($1)", [ids], db);
-        await q("delete from sheets where id=any($1)", [ids], db);
-        await q(`select set_config('hts.delete','',true)`, [], db);
-        for (const x of nos) await audit(req, "deleted timesheet", x.no, db);
-        for (const c of await q("select id, info from caregivers c where not exists(select 1 from sheets s where s.caregiver_key=c.name_key)", [], db)) if (vault.open(c.info, "cg:" + c.id).gone) await q("delete from caregivers where id=$1", [c.id], db);
-      };
+      const paySave = (start, d, db) => q("insert into payroll_open values($1,$2,now()) on conflict(start) do update set value=excluded.value, updated_at=now()", [start, vault.seal(d, "payopen:" + start)], db), payStarts = async (db) => (await q("select start::text s from payroll_open", [], db)).map((r) => r.s);
+      const bin = makeBin({ q, vault, audit, folders: allFolders, spell, claim, Stop, now, pay: { done: (db) => payDone(db), draft: (s, db) => payDraft(s, db), save: paySave, starts: payStarts } });
+      const binFolder = async (f, l, count, req, db) => {
+        if (f.kind === "unknown") throw new Stop(400, "UNKNOWN TIMESHEETS cannot be deleted");
+        const tree = [f.id];
+        for (const x of tree) tree.push(...l.filter((y) => y.parent === x).map((y) => y.id));
+        const ids = (await q("select id from sheets where folder_id=any($1)", [tree], db)).map((r) => r.id);
+        if (ids.length !== count) throw new Stop(409, CHANGED);
+        const up = f.parent && l.find((x) => x.id === f.parent);
+        await bin.keep(req, db, { kind: f.kind === "client" ? "client" : "folder", ref: f.id, ids, tree, show: { name: f.name, inside: up ? up.name : "", folders: tree.slice(1).map((x) => l.find((y) => y.id === x).name) } });
+        await audit(req, f.kind === "client" ? "moved client to Recycle Bin" : "moved folder to Recycle Bin", f.id, db);
+      }, CHANGED = "This changed while you were looking. Close this, check again, then delete.";
       api.post("/office/delete", admin, filing(async (req, db, l) => {
         const { kind, id, count, sheets: too } = req.body;
-        if (req.body.confirm !== "DELETE") throw new Stop(400, "Type DELETE to confirm");
         if (!UUID.test(id)) throw new Stop(404, "Not found");
-        const same = (ids) => {
-          if (ids.length !== count) throw new Stop(409, "This changed while you were looking. Close this, check again, then delete.");
-          return ids;
-        };
-        if (kind === "timesheet") return purge([(await sub(req2(id), db)).sheet_id], req, db);
-        if (kind === "client") {
-          const f = pick(l, id);
-          if (f.kind === "unknown") throw new Stop(400, "UNKNOWN TIMESHEETS cannot be deleted");
-          const tree = [f.id];
-          for (const x of tree) tree.push(...l.filter((y) => y.parent === x).map((y) => y.id));
-          await purge(same((await q("select id from sheets where folder_id=any($1)", [tree], db)).map((r) => r.id)), req, db);
-          await q("delete from folders where id=any($1)", [tree], db);
-          await audit(req, f.kind === "client" ? "deleted client" : "deleted folder", f.id, db);
+        if (kind === "timesheet") {
+          const b = await sub(req2(id), db), x = vault.open(b.summary, "sum:" + b.id);
+          await bin.keep(req, db, { kind, ref: b.sheet_id, ids: [b.sheet_id], show: { name: x.client } });
           return;
         }
+        if (kind === "client") return binFolder(pick(l, id), l, count, req, db);
         if (kind === "caregiver") {
-          const [c] = await q("select * from caregivers where id=$1 for update", [id], db);
-          if (!c || vault.open(c.info, "cg:" + c.id).gone) throw new Stop(404, "Caregiver not found");
-          const ids = same((await q("select id from sheets where caregiver_key=$1 and version>0", [c.name_key], db)).map((r) => r.id));
-          for (const p of await q("select start::text s, value from payroll_open", [], db)) {
-            const d = vault.open(p.value, "payopen:" + p.s);
+          const [c] = await q("select * from caregivers where id=$1 for update", [id], db), x = c && vault.open(c.info, "cg:" + c.id);
+          if (!c || x.gone) throw new Stop(404, "Caregiver not found");
+          const ids = (await q("select id from sheets where caregiver_key=$1 and version>0", [c.name_key], db)).map((r) => r.id), pay = {};
+          if (ids.length !== count) throw new Stop(409, CHANGED);
+          for (const s of await payStarts(db)) {
+            const d = await payDraft(s, db);
             if (d.rows && d.rows[c.id]) {
+              pay[s] = d.rows[c.id];
               delete d.rows[c.id];
-              await q("update payroll_open set value=$2, updated_at=now() where start=$1", [p.s, vault.seal(d, "payopen:" + p.s)], db);
+              await paySave(s, d, db);
             }
           }
-          if (too === true || !ids.length) {
-            await q("delete from caregivers where id=$1", [c.id], db);
-            await purge(ids, req, db);
-          } else await q("update caregivers set info=$2, updated_at=now() where id=$1", [c.id, vault.seal({ name: vault.open(c.info, "cg:" + c.id).name, phone: "", email: "", notes: "", clients: [], gone: true }, "cg:" + c.id)], db);
-          await audit(req, "deleted caregiver", c.id, db);
+          const [{ j }] = await q("select to_jsonb(c) j from caregivers c where id=$1", [c.id], db);
+          await q("update caregivers set info=$2, updated_at=now() where id=$1", [c.id, vault.seal({ name: x.name, phone: "", email: "", notes: "", clients: [], gone: true }, "cg:" + c.id)], db);
+          await bin.keep(req, db, { kind, ref: c.id, ids: too === true ? ids : [], extra: { caregiver: j, pay }, show: { name: x.name, phone: x.phone, email: x.email, notes: x.notes, clients: x.clients.map((i) => (l.find((f) => f.id === i) || {}).name).filter(Boolean), kept: too === true ? 0 : ids.length } });
+          await audit(req, "moved caregiver to Recycle Bin", c.id, db);
           return;
         }
         throw new Stop(400, "Choose what to delete");
+      }));
+      const sure = (req) => {
+        if (req.body.confirm !== "DELETE") throw new Stop(400, "Type DELETE to confirm");
+      };
+      api.post("/office/bin/empty", admin, filing(async (req, db) => {
+        sure(req);
+        await bin.empty(req, db, req.body.ids);
+      }));
+      api.post("/office/bin/:id/restore", admin, filing((req, db) => bin.restore(req, db, req.params.id)));
+      api.post("/office/bin/:id/erase", admin, filing(async (req, db) => {
+        sure(req);
+        await bin.erase(req, db, req.params.id);
       }));
       const req2 = (id) => ({ params: { id } });
       api.post("/office/folders/:id/timesheets", admin, async (req, res) => {
@@ -1748,6 +1936,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         if (req.body.remember === true && to.kind === "client" && S.fullName(rec.data.client)) await q("insert into spellings values($1,$2) on conflict(name_key) do update set folder_id=excluded.folder_id", [spell(rec.data.client), id], db);
         await q("update sheets set folder_id=$2, why=null, suggest=null where id=$1", [b.sheet_id, id], db);
         await audit(req, "moved timesheet to another folder", rec.no, db);
+        if (to.kind === "client") await claim(id, db);
         return { id };
       }));
       const contact = async (b, db) => {
@@ -1808,9 +1997,22 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         }));
       };
       api.put("/office/payroll/:start", admin, payTx(async (req, db, start) => {
-        const d = S.payEdit(await payDraft(start, db), req.body || {}, await staff([]), req.user.name, new Date(now()).toISOString());
+        const { id, off } = req.body || {}, was = await payDraft(start, db), d = S.payEdit(was, req.body || {}, await staff([]), req.user.name, new Date(now()).toISOString());
         if (typeof d === "string") throw new Stop(400, d);
-        await q("insert into payroll_open values($1,$2,now()) on conflict(start) do update set value=excluded.value, updated_at=now()", [start, vault.seal(d, "payopen:" + start)], db);
+        if (off === false) {
+          const e = await bin.payEntry(id, start, db);
+          if (e) {
+            await bin.restore(req, db, e);
+            return payView(start, db);
+          }
+        }
+        if (off === true) {
+          const { view: v } = await payView(start, db), r = v.rows.find((x) => x.id === id);
+          if (!r) return payView(start, db);
+          const { off: _, ...row } = was && was.rows && was.rows[id] || {};
+          await bin.keep(req, db, { kind: "payroll", ref: id, extra: { start, row }, show: { name: r.name, start, end: v.end, minutes: r.total, notes: r.notes } });
+        }
+        await paySave(start, d, db);
         await audit(req, req.body.off === true ? "removed a name from payroll" : req.body.off === false ? "put a name back on payroll" : req.body.seen ? "settled a payroll change" : req.body.notes !== void 0 ? "changed payroll notes" : "corrected payroll hours", start, db);
         return payView(start, db);
       }));
@@ -1921,8 +2123,9 @@ var require_backup_hosted = __commonJS({
     var S = require_sheet();
     var sec = require_secure();
     var sha = (b) => c.createHash("sha256").update(b).digest("hex");
-    var TABLES = ["admins", "folders", "spellings", "sheets", "submissions", "documents", "decisions", "outbox", "caregivers", "office_prefs", "payroll_open", "payroll_history", "audit"];
-    var COLS = { documents: "submission_id, sha256" };
+    var TABLES = ["admins", "folders", "spellings", "sheets", "submissions", "documents", "decisions", "outbox", "caregivers", "office_prefs", "payroll_open", "payroll_history", "audit", "bin", "bin_docs"];
+    var COLS = { documents: "submission_id, sha256", bin_docs: "submission_id, bin_id, sha256" };
+    var PDFS = ["documents", "bin_docs"];
     module2.exports = ({ pool: pool2, dataKey, store: store2, sql, where = "Your Supabase account", now = () => Date.now(), log = console }) => {
       const vault = sec.vault(dataKey), text = (e) => String(e && e.message || e).slice(0, 300), place = { id: "cloud", name: "Private file storage", where };
       const q = async (s, a, db) => (await (db || pool2).query(s, a)).rows, pack = (v, name) => vault.sealBytes(zlib.gzipSync(Buffer.from(JSON.stringify(v))), "backup:" + name), unpack = (b, name) => JSON.parse(zlib.gunzipSync(vault.openBytes(b, "backup:" + name)));
@@ -1952,13 +2155,13 @@ var require_backup_hosted = __commonJS({
           } finally {
             db.release();
           }
-          docs = rows.documents;
+          docs = PDFS.flatMap((t) => rows[t].map((d) => ({ ...d, t })));
           const have = new Set(await store2.list("files/"));
           let added = 0;
           for (const d of docs) {
             const f = `files/${d.submission_id}.hbk`;
             if (have.has(f)) continue;
-            const [{ pdf }] = await q("select pdf from documents where submission_id=$1", [d.submission_id]);
+            const [{ pdf }] = await q("select pdf from documents where submission_id=$1 union all select pdf from bin_docs where submission_id=$1", [d.submission_id]);
             if (sha(vault.openBytes(pdf, "pdf:" + d.submission_id)) !== d.sha256) throw new Error("A PDF in the database is damaged");
             await store2.put(f, pdf);
             if (!Buffer.from(await store2.get(f)).equals(pdf)) throw new Error("A stored PDF did not read back correctly");
@@ -1983,7 +2186,8 @@ var require_backup_hosted = __commonJS({
         if (!name) throw new Error("There is no backup to restore yet");
         const { rows, at } = unpack(Buffer.from(await store2.get(name)), name), out = { name, at, records: 0, files: 0 }, pdf = /* @__PURE__ */ new Map();
         await db.query(`create schema ${schema}; set local search_path=${schema}; ${sql}`);
-        for (const d of rows.documents) {
+        for (const t of TABLES) rows[t] = rows[t] || [];
+        for (const d of PDFS.flatMap((t) => rows[t])) {
           const b = Buffer.from(await store2.get(`files/${d.submission_id}.hbk`));
           if (out.files < limit) {
             if (sha(vault.openBytes(b, "pdf:" + d.submission_id)) !== d.sha256) throw new Error("A stored PDF does not match its fingerprint");
@@ -1992,7 +2196,7 @@ var require_backup_hosted = __commonJS({
           pdf.set(d.submission_id, b);
         }
         for (const t of TABLES) {
-          const r = t === "documents" ? rows[t].map((d) => ({ ...d, pdf: "\\x" + pdf.get(d.submission_id).toString("hex") })) : t === "folders" ? rows[t].map((f) => ({ ...f, parent: null })) : rows[t];
+          const r = PDFS.includes(t) ? rows[t].map((d) => ({ ...d, pdf: "\\x" + pdf.get(d.submission_id).toString("hex") })) : t === "folders" ? rows[t].map((f) => ({ ...f, parent: null })) : rows[t];
           for (let i = 0; i < r.length; i += 200) await db.query(`insert into ${t} select * from jsonb_populate_recordset(null::${schema}.${t}, $1::jsonb) on conflict do nothing`, [JSON.stringify(r.slice(i, i + 200))]);
           if (t === "folders") {
             for (const f of rows[t]) if (f.parent) await db.query("update folders set parent=$2 where id=$1", [f.id, f.parent]);
@@ -2101,13 +2305,19 @@ create table if not exists payroll_history(start date primary key, record bytea 
 create table if not exists backup_runs(id bigserial primary key, kind text not null check(kind in('daily','manual','before-update','restore-test')), status text not null check(status in('requested','running','success','attention','failed')),
   started_at timestamptz not null default now(), finished_at timestamptz, message text not null default '', info jsonb not null default '{}');
 create table if not exists backup_state(id int primary key check(id=1), seen_at timestamptz not null, next_at timestamptz not null, places jsonb not null);
+-- The Recycle Bin. Deleted records wait here, complete and locked, until an administrator restores them or deletes them permanently.
+create table if not exists bin(id uuid primary key, kind text not null check(kind in('timesheet','client','folder','caregiver','payroll')), ref uuid not null, by_id bigint not null, by_name text not null, at timestamptz not null, info bytea not null, data bytea not null);
+create table if not exists bin_docs(submission_id uuid primary key, bin_id uuid not null references bin on delete cascade, pdf bytea not null, sha256 text not null);
+create index if not exists bin_docs_by_bin on bin_docs(bin_id);
 create table if not exists audit(id bigserial primary key, at timestamptz not null default now(), admin_id bigint, action text not null, target text, ip text);
--- Records never change. A timesheet can only be deleted by the office's own Delete button, which switches this on for that one step. Payroll history and the activity log can never be deleted.
+-- Records never change. Only the Recycle Bin can take one away, and it switches this on for that one step. Payroll history and the activity log can never be deleted.
 create or replace function never_change() returns trigger language plpgsql as $$ begin
-  if tg_op='DELETE' and tg_table_name in('submissions','documents','decisions') and coalesce(current_setting('hts.delete', true),'')='on' then return old; end if; raise exception '% records are permanent', tg_table_name; end $$;
+  if tg_op='DELETE' and tg_table_name in('submissions','documents','decisions','bin','bin_docs') and coalesce(current_setting('hts.delete', true),'')='on' then return old; end if; raise exception '% records are permanent', tg_table_name; end $$;
 create or replace trigger keep_submissions before update or delete on submissions for each row execute function never_change();
 create or replace trigger keep_documents before update or delete on documents for each row execute function never_change();
 create or replace trigger keep_decisions before update or delete on decisions for each row execute function never_change();
+create or replace trigger keep_bin before update or delete on bin for each row execute function never_change();
+create or replace trigger keep_bin_docs before update or delete on bin_docs for each row execute function never_change();
 create or replace trigger keep_payroll before update or delete on payroll_history for each row execute function never_change();
 create or replace trigger keep_audit before update or delete on audit for each row execute function never_change();
 `;
