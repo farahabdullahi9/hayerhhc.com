@@ -431,6 +431,7 @@ var require_sheet = __commonJS({
         spans: spans(rec.type, rec.data)
       });
       const listed = (r) => ({ ...r, in: r.type === "daily" && r.spans.length ? local(Math.min(...r.spans.map((x) => x[0]))).time : "", out: r.type === "daily" && r.spans.length ? local(Math.max(...r.spans.map((x) => x[1]))).time : "", shifts: r.spans.length, spans: void 0 });
+      const idle = (x, last) => !!x.inactiveAt && local(Date.parse(x.inactiveAt)).date <= last;
       const tracker = (week, list, people, clients, nowMs) => {
         const end = addDays(week, 6), from = addDays(week, -28), due = moment(addDays(week, 8), "12:00"), rows = [];
         people.forEach((c) => {
@@ -439,6 +440,7 @@ var require_sheet = __commonJS({
             const cl = clients.find((f) => f.id === id);
             if (!cl) return;
             const sheets = mine.filter((r) => r.clientId === id && r.days.some((d) => d >= week && d <= end));
+            if (!sheets.length && (idle(c, end) || idle(cl, end))) return;
             rows.push({ caregiver: c.name, caregiverId: c.id, client: cl.name, clientId: id, sheets, state: sheets.length ? sheets.some((r) => r.status === "returned") ? "returned" : "in" : nowMs >= due ? "missing" : "waiting" });
           });
         });
@@ -463,7 +465,7 @@ var require_sheet = __commonJS({
           const mine = by.get(nameKey(c.name)) || [], d = rows0[c.id] || {}, weeks = wk.map((w, n) => {
             const last = addDays(w, 6), inW = (r) => r.spans.filter((x) => day(x) >= w && day(x) <= last), sheets = mine.filter((r) => inW(r).length), ok = sheets.filter((r) => r.status === "approved"), wait2 = sheets.filter((r) => r.status !== "approved");
             const typed = d["w" + (n + 1)] || null;
-            return { auto: 0, minutes: 0, typed, approved: ok.length, pending: wait2.length, waiting: wait2.reduce((m, r) => m + inW(r).reduce((q, x) => q + paid(x), 0), 0), missing: !sheets.length && !typed && nowMs >= moment(addDays(w, 8), "12:00"), none: !sheets.length };
+            return { auto: 0, minutes: 0, typed, approved: ok.length, pending: wait2.length, waiting: wait2.reduce((m, r) => m + inW(r).reduce((q, x) => q + paid(x), 0), 0), missing: !sheets.length && !typed && !idle(c, last) && nowMs >= moment(addDays(w, 8), "12:00"), none: !sheets.length };
           });
           let till = 0, same = 0;
           mine.filter((r) => r.status === "approved").flatMap((r) => r.spans).sort((a, b) => a[0] - b[0]).forEach((x) => {
@@ -476,8 +478,8 @@ var require_sheet = __commonJS({
             w.minutes = w.typed ? w.typed.minutes : w.auto;
           });
           const like = people.find((p) => p.id !== c.id && similar(p.name, c.name));
-          return { id: c.id, name: c.name, weeks, total: weeks[0].minutes + weeks[1].minutes, notes: d.notes || "", same, like: like ? like.name : "", sheets: mine.filter((r) => r.status === "approved").map((r) => r.no) };
-        });
+          return { id: c.id, name: c.name, inactive: !!c.inactiveAt, away: !!c.inactiveAt && d.off === void 0 && !d.notes && weeks.every((w, n) => w.none && !w.typed && idle(c, addDays(wk[n], 6))), weeks, total: weeks[0].minutes + weeks[1].minutes, notes: d.notes || "", same, like: like ? like.name : "", sheets: mine.filter((r) => r.status === "approved").map((r) => r.no) };
+        }).filter((r) => !r.away);
         const off = (r) => {
           const d = rows0[r.id] || {};
           return d.off !== void 0 ? d.off : gone.has(r.id) && r.weeks.every((w) => w.none && !w.typed);
@@ -617,6 +619,7 @@ var require_sheet = __commonJS({
         payStart,
         isPay,
         hm,
+        idle,
         typedHours,
         payOpen,
         payroll,
@@ -1236,7 +1239,7 @@ var require_bin = __commonJS({
           if (done.some((h) => h.rows.some((p) => p.id === live.id))) id = live.id;
         }
         if (live) await q("delete from caregivers where id=$1", [live.id], db);
-        await q("insert into caregivers(id,name_key,info) values($1,$2,$3)", [id, c.name_key, vault.seal(x, "cg:" + id)], db);
+        await q("insert into caregivers(id,name_key,info,inactive_at) values($1,$2,$3,$4)", [id, c.name_key, vault.seal(x, "cg:" + id), live && !n.gone ? live.inactive_at : c.inactive_at || null], db);
         const starts = /* @__PURE__ */ new Set([...Object.keys(saved), ...await pay.starts(db)]);
         for (const s of starts) {
           if (done.some((h) => h.start === s)) {
@@ -1458,7 +1461,7 @@ var require_app = __commonJS({
         res.json({});
       });
       const UNKNOWN = "00000000-0000-4000-8000-000000000001", neat = (v) => v.trim().replace(/\s+/g, " "), spell = (v) => vault.index("client:" + S.nameKey(v));
-      const allFolders = async (db) => (await q("select * from folders order by created_at", [], db)).map((c) => ({ id: c.id, kind: c.kind, name: c.kind === "unknown" ? "UNKNOWN TIMESHEETS" : vault.open(c.name, "folder:" + c.id), parent: c.parent, createdAt: c.created_at }));
+      const allFolders = async (db) => (await q("select * from folders order by created_at", [], db)).map((c) => ({ id: c.id, kind: c.kind, name: c.kind === "unknown" ? "UNKNOWN TIMESHEETS" : vault.open(c.name, "folder:" + c.id), parent: c.parent, createdAt: c.created_at, inactiveAt: c.inactive_at }));
       const newFolder = async (kind, name, parent, db) => {
         if (kind === "client" && !S.fullName(name)) throw new Stop(400, "Enter the client’s first and last name");
         if (kind === "client" && (await q("select 1 from spellings where name_key=$1", [spell(name)], db)).length) throw new Stop(409, "There is already a folder for that client name");
@@ -1654,7 +1657,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
           added = true;
         }
         if (added) rows = await read();
-        return rows.map((r) => ({ id: r.id, ...vault.open(r.info, "cg:" + r.id) })).filter((c) => !c.gone);
+        return rows.map((r) => ({ id: r.id, inactiveAt: r.inactive_at, ...vault.open(r.info, "cg:" + r.id) })).filter((c) => !c.gone);
       };
       const comeBack = async (key, db) => {
         const [r] = await q("select * from caregivers where name_key=$1", [key], db);
@@ -1666,7 +1669,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
       (select concat(count(*) filter(where status='draft'), max(floor(extract(epoch from updated_at)/30)) filter(where status='draft'), md5(string_agg(concat(id,status,version,folder_id,why), ',' order by id) filter(where status<>'draft'))) from sheets),
       (select md5(string_agg(concat(id,status,delivered_at), ',' order by id)) from outbox),
       (select concat(count(*), max(at)) from decisions),
-      (select md5(string_agg(concat(id,kind,parent,md5(name)), ',' order by id)) from folders),
+      (select md5(string_agg(concat(id,kind,parent,md5(name),inactive_at), ',' order by id)) from folders),
       (select concat(count(*), max(updated_at)) from caregivers),
       (select concat(count(*), max(updated_at)) from payroll_open),
       (select concat(count(*), max(finished_at)) from payroll_history),
@@ -1680,7 +1683,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         const list = await records();
         return {
           now: now(),
-          can: 1,
+          can: 2,
           pulse: mark,
           office: cfg.officeEmail,
           prefs: await mail.prefs(),
@@ -1866,7 +1869,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         const ids = (await q("select id from sheets where folder_id=any($1)", [tree], db)).map((r) => r.id);
         if (ids.length !== count) throw new Stop(409, CHANGED);
         const up = f.parent && l.find((x) => x.id === f.parent);
-        await bin.keep(req, db, { kind: f.kind === "client" ? "client" : "folder", ref: f.id, ids, tree, show: { name: f.name, inside: up ? up.name : "", folders: tree.slice(1).map((x) => l.find((y) => y.id === x).name) } });
+        await bin.keep(req, db, { kind: f.kind === "client" ? "client" : "folder", ref: f.id, ids, tree, show: { name: f.name, inside: up ? up.name : "", folders: tree.slice(1).map((x) => l.find((y) => y.id === x).name), inactive: !!f.inactiveAt } });
         await audit(req, f.kind === "client" ? "moved client to Recycle Bin" : "moved folder to Recycle Bin", f.id, db);
       }, CHANGED = "This changed while you were looking. Close this, check again, then delete.";
       api.post("/office/delete", admin, filing(async (req, db, l) => {
@@ -1893,7 +1896,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
           }
           const [{ j }] = await q("select to_jsonb(c) j from caregivers c where id=$1", [c.id], db);
           await q("update caregivers set info=$2, updated_at=now() where id=$1", [c.id, vault.seal({ name: x.name, phone: "", email: "", notes: "", clients: [], gone: true }, "cg:" + c.id)], db);
-          await bin.keep(req, db, { kind, ref: c.id, ids: too === true ? ids : [], extra: { caregiver: j, pay }, show: { name: x.name, phone: x.phone, email: x.email, notes: x.notes, clients: x.clients.map((i) => (l.find((f) => f.id === i) || {}).name).filter(Boolean), kept: too === true ? 0 : ids.length } });
+          await bin.keep(req, db, { kind, ref: c.id, ids: too === true ? ids : [], extra: { caregiver: j, pay }, show: { name: x.name, phone: x.phone, email: x.email, notes: x.notes, clients: x.clients.map((i) => (l.find((f) => f.id === i) || {}).name).filter(Boolean), kept: too === true ? 0 : ids.length, inactive: !!c.inactive_at } });
           await audit(req, "moved caregiver to Recycle Bin", c.id, db);
           return;
         }
@@ -1938,6 +1941,19 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         await audit(req, "moved timesheet to another folder", rec.no, db);
         if (to.kind === "client") await claim(id, db);
         return { id };
+      }));
+      api.put("/office/status", admin, filing(async (req, db, l) => {
+        const { kind, id, active } = req.body;
+        if (typeof active !== "boolean" || !["client", "caregiver"].includes(kind)) throw new Stop(400, "Choose Active or Inactive");
+        if (!UUID.test(id)) throw new Stop(404, "Not found");
+        if (kind === "client") {
+          if (pick(l, id).kind !== "client") throw new Stop(400, "Only a client or a caregiver can be Active or Inactive");
+        } else {
+          const [c] = await q("select id, info from caregivers where id=$1 for update", [id], db);
+          if (!c || vault.open(c.info, "cg:" + c.id).gone) throw new Stop(404, "Caregiver not found");
+        }
+        const done = await q(`update ${kind === "client" ? "folders set" : "caregivers set updated_at=now(),"} inactive_at=$2 where id=$1 and (inactive_at is null)<>$3 returning id`, [id, active ? null : new Date(now()), active], db);
+        if (done.length) await audit(req, `marked ${kind} ${active ? "Active" : "Inactive"}`, id, db);
       }));
       const contact = async (b, db) => {
         const v = (x, max, l) => {
@@ -2297,6 +2313,9 @@ create index if not exists submissions_by_time on submissions(submitted_at desc)
 create index if not exists sheets_by_folder on sheets(folder_id);
 -- Office contact records for caregivers. They are linked to timesheets by a keyed hash of the name, and never change a timesheet.
 create table if not exists caregivers(id uuid primary key, name_key text not null unique, info bytea not null, updated_at timestamptz not null default now());
+-- Inactive clients and caregivers keep every record. Empty means active; otherwise the moment the office made them inactive.
+alter table folders add column if not exists inactive_at timestamptz;
+alter table caregivers add column if not exists inactive_at timestamptz;
 create table if not exists office_prefs(id int primary key check(id=1), value jsonb not null);
 -- Payroll. The open period keeps the office's own hours and notes. A finished payroll is one permanent record per pay period.
 create table if not exists payroll_open(start date primary key, value bytea not null, updated_at timestamptz not null default now());

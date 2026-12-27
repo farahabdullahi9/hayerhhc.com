@@ -36,6 +36,9 @@ create index if not exists submissions_by_time on submissions(submitted_at desc)
 create index if not exists sheets_by_folder on sheets(folder_id);
 -- Office contact records for caregivers. They are linked to timesheets by a keyed hash of the name, and never change a timesheet.
 create table if not exists caregivers(id uuid primary key, name_key text not null unique, info bytea not null, updated_at timestamptz not null default now());
+-- Inactive clients and caregivers keep every record. Empty means active; otherwise the moment the office made them inactive.
+alter table folders add column if not exists inactive_at timestamptz;
+alter table caregivers add column if not exists inactive_at timestamptz;
 create table if not exists office_prefs(id int primary key check(id=1), value jsonb not null);
 -- Payroll. The open period keeps the office's own hours and notes. A finished payroll is one permanent record per pay period.
 create table if not exists payroll_open(start date primary key, value bytea not null, updated_at timestamptz not null default now());
