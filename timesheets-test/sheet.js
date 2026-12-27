@@ -246,10 +246,12 @@
   // A row for the office lists. Daily rows carry their first Time In and last Time Out, worked out from the filed record.
   const listed = r => ({ ...r, in: r.type === 'daily' && r.spans.length ? local(Math.min(...r.spans.map(x => x[0]))).time : '', out: r.type === 'daily' && r.spans.length ? local(Math.max(...r.spans.map(x => x[1]))).time : '', shifts: r.spans.length, spans: undefined });
   // Expected: every caregiver and client pair the office assigned, or that had a timesheet in the four weeks before. Due Monday at noon after the week ends.
+  // Someone the office marked Inactive is not expected to have timesheets for a week that ends on or after that day. Earlier weeks stay as they were.
+  const idle = (x, last) => !!x.inactiveAt && local(Date.parse(x.inactiveAt)).date <= last;
   const tracker = (week, list, people, clients, nowMs) => {
     const end = addDays(week, 6), from = addDays(week, -28), due = moment(addDays(week, 8), '12:00'), rows = [];
     people.forEach(c => { const mine = list.filter(r => r.status !== 'replaced' && nameKey(r.caregiver) === nameKey(c.name)), near = mine.filter(r => r.days.some(d => d >= from && d <= end));
-      new Set([...(c.clients || []), ...near.map(r => r.clientId)]).forEach(id => { const cl = clients.find(f => f.id === id); if (!cl) return; const sheets = mine.filter(r => r.clientId === id && r.days.some(d => d >= week && d <= end));
+      new Set([...(c.clients || []), ...near.map(r => r.clientId)]).forEach(id => { const cl = clients.find(f => f.id === id); if (!cl) return; const sheets = mine.filter(r => r.clientId === id && r.days.some(d => d >= week && d <= end)); if (!sheets.length && (idle(c, end) || idle(cl, end))) return;
         rows.push({ caregiver: c.name, caregiverId: c.id, client: cl.name, clientId: id, sheets, state: sheets.length ? (sheets.some(r => r.status === 'returned') ? 'returned' : 'in') : nowMs >= due ? 'missing' : 'waiting' }); }); });
     return rows;
   };
@@ -268,13 +270,13 @@
       const mine = by.get(nameKey(c.name)) || [], d = rows0[c.id] || {}, weeks = wk.map((w, n) => {
         const last = addDays(w, 6), inW = r => r.spans.filter(x => day(x) >= w && day(x) <= last), sheets = mine.filter(r => inW(r).length), ok = sheets.filter(r => r.status === 'approved'), wait = sheets.filter(r => r.status !== 'approved');
         const typed = d['w' + (n + 1)] || null;
-        return { auto: 0, minutes: 0, typed, approved: ok.length, pending: wait.length, waiting: wait.reduce((m, r) => m + inW(r).reduce((q, x) => q + paid(x), 0), 0), missing: !sheets.length && !typed && nowMs >= moment(addDays(w, 8), '12:00'), none: !sheets.length };
+        return { auto: 0, minutes: 0, typed, approved: ok.length, pending: wait.length, waiting: wait.reduce((m, r) => m + inW(r).reduce((q, x) => q + paid(x), 0), 0), missing: !sheets.length && !typed && !idle(c, last) && nowMs >= moment(addDays(w, 8), '12:00'), none: !sheets.length };
       });
       let till = 0, same = 0; mine.filter(r => r.status === 'approved').flatMap(r => r.spans).sort((a, b) => a[0] - b[0]).forEach(x => { const from = Math.max(till, x[0]), n = Math.floor(Math.round((Date.parse(day(x)) - Date.parse(start)) / 864e5) / 7), m = Math.max(0, Math.round((x[1] - from) / 60000) - (x[2] || 0)); if (from > x[0]) same += Math.round((Math.min(from, x[1]) - x[0]) / 60000); till = Math.max(till, x[1]); if (n === 0 || n === 1) weeks[n].auto += m; });
       weeks.forEach(w => { w.minutes = w.typed ? w.typed.minutes : w.auto; });
       const like = people.find(p => p.id !== c.id && similar(p.name, c.name));
-      return { id: c.id, name: c.name, weeks, total: weeks[0].minutes + weeks[1].minutes, notes: d.notes || '', same, like: like ? like.name : '', sheets: mine.filter(r => r.status === 'approved').map(r => r.no) };
-    });
+      return { id: c.id, name: c.name, inactive: !!c.inactiveAt, away: !!c.inactiveAt && d.off === undefined && !d.notes && weeks.every((w, n) => w.none && !w.typed && idle(c, addDays(wk[n], 6))), weeks, total: weeks[0].minutes + weeks[1].minutes, notes: d.notes || '', same, like: like ? like.name : '', sheets: mine.filter(r => r.status === 'approved').map(r => r.no) };
+    }).filter(r => !r.away); // an inactive caregiver stays on the payroll while there are hours, notes or a week from before
     // A name the office took off stays off, also in later periods, until that caregiver has a timesheet or typed hours again.
     const off = r => { const d = rows0[r.id] || {}; return d.off !== undefined ? d.off : gone.has(r.id) && r.weeks.every(w => w.none && !w.typed); }, rows = all.filter(r => !off(r)), removed = all.filter(off).map(r => ({ id: r.id, name: r.name, minutes: r.total })), names = new Set(rows.map(r => nameKey(r.name)));
     const tot = f => rows.reduce((n, r) => n + f(r), 0), live2 = [...by.values()].flat().filter(r => names.has(nameKey(r.caregiver)) && r.spans.some(x => day(x) >= start && day(x) <= end));
@@ -308,6 +310,6 @@
     return '\ufeff' + [['Submission ID', 'Version', 'Type', 'Client', 'HHA / Caregiver', 'Start date', 'End date', 'Days worked', 'Hours', 'Minutes', 'Submitted', 'Status', 'Email'], ...rows.map(r => [r.no, r.version, r.type === 'weekly' ? 'Weekly' : 'Daily', r.client, r.caregiver, fmtUS(r.start), fmtUS(r.end), r.days.length, dec(r.minutes), r.minutes, fmtStamp(r.submittedAt), r.status, r.mail && r.mail.status])].map(r => r.map(c).join(',')).join('\r\n'); };
 
   return { TZ, DAYS, GROUPS, TASK_IDS, TASK_NAME, CONCERNS, NOTICES, STATEMENT, MAX, addDays, weekday, weekOf, isDate, local, moment, fmtDate, fmtUS, fmtTime, fmtStamp,
-    empty, emptyDay, dateOf, slots, slotName, dayName, shiftMin, dayMin, worked, totalMin, dur, dec, totalText, spans, overlap, ended, late, datesText, shiftText, dayKey, dropStale, inkBox, inkPath, clean, finalData, altered, unsigned, officeFix, officeEntry, officeProblems, payStart, isPay, hm, typedHours, payOpen, payroll, payLate, payGone, payEdit, payBrief, clash, clashText, changes, dayProblems, headProblems, problems, hasConcern,
+    empty, emptyDay, dateOf, slots, slotName, dayName, shiftMin, dayMin, worked, totalMin, dur, dec, totalText, spans, overlap, ended, late, datesText, shiftText, dayKey, dropStale, inkBox, inkPath, clean, finalData, altered, unsigned, officeFix, officeEntry, officeProblems, payStart, isPay, hm, idle, typedHours, payOpen, payroll, payLate, payGone, payEdit, payBrief, clash, clashText, changes, dayProblems, headProblems, problems, hasConcern,
     weekText, nameKey, similar, fullName, flagOverlaps, tracker, said, oneDay, noteLines, signedAt, dayBreak, summary, listed, subject, fileName, emailText, csv };
 });

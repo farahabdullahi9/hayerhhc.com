@@ -219,3 +219,5 @@ body.portal .site{display:none}body.portal main:has(.office){max-width:none;padd
 #behind code{display:block;margin:8px 0;padding:8px 10px;background:#fff;border-radius:6px;overflow-wrap:anywhere;user-select:all}
 body:not(.portal) #qs{display:none}.bar .prof{margin-left:auto}
 .binx summary{cursor:pointer;color:var(--blue);font-weight:600;min-height:36px;display:flex;align-items:center}.binx dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:4px 0}.binx dt{color:var(--mid)}.binx dd{margin:0;overflow-wrap:anywhere;grid-column:auto}.binw{min-width:0}.bing tbody tr{cursor:default}.bing td{vertical-align:top}.bing .acts{align-items:center}
+.stsel{width:auto;min-width:112px;min-height:44px;padding:8px 30px 8px 12px;font-weight:600;color:#0f6b3a;background-color:#e6f6ec;border-color:#9bd3b2;border-radius:99px}.stsel.offs{color:#4a5b70;background-color:#eef1f5;border-color:#b9c4d1}.stl{display:flex;align-items:center;gap:8px;font-weight:600}.stv{margin-top:6px}
+@media(max-width:600px){.tabs.stv{grid-template-columns:repeat(3,1fr)}}
