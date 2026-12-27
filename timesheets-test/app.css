@@ -217,3 +217,4 @@ body.portal .site{display:none}body.portal main:has(.office){max-width:none;padd
 .link.del{color:var(--bad)}.wkc .link.del{justify-self:start;padding-left:0}dialog .nof .ck{margin-top:6px}
 .btn.go.kill{background:var(--bad);border-color:var(--bad);color:#fff}
 #behind code{display:block;margin:8px 0;padding:8px 10px;background:#fff;border-radius:6px;overflow-wrap:anywhere;user-select:all}
+body:not(.portal) #qs{display:none}.bar .prof{margin-left:auto}
