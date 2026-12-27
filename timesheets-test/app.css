@@ -218,3 +218,4 @@ body.portal .site{display:none}body.portal main:has(.office){max-width:none;padd
 .btn.go.kill{background:var(--bad);border-color:var(--bad);color:#fff}
 #behind code{display:block;margin:8px 0;padding:8px 10px;background:#fff;border-radius:6px;overflow-wrap:anywhere;user-select:all}
 body:not(.portal) #qs{display:none}.bar .prof{margin-left:auto}
+.binx summary{cursor:pointer;color:var(--blue);font-weight:600;min-height:36px;display:flex;align-items:center}.binx dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:4px 0}.binx dt{color:var(--mid)}.binx dd{margin:0;overflow-wrap:anywhere;grid-column:auto}.binw{min-width:0}.bing tbody tr{cursor:default}.bing td{vertical-align:top}.bing .acts{align-items:center}
