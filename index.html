@@ -1505,26 +1505,38 @@ function tryFormSubmit(fields, label, ts, lines, btn, type, orig, con){
   fd.append('Source', 'hayerhhc.com');
   Object.keys(fields).forEach(function(k){ fd.append(k, fields[k]); });
 
-  fetch('https://formsubmit.co/ajax/hayerhomehealthcare@gmail.com', {
+  fetch('https://formsubmit.co/ajax/info@hayerhhc.com', {
     method: 'POST',
     headers: { 'Accept': 'application/json' },
     body: fd
-  }).then(function(r){ return r.json(); }).then(function(j){
-    showFormSuccess(btn, type, orig, con);
+  }).then(function(r){ return r.json().then(function(j){ return r.ok && String(j.success) === 'true'; }); }).then(function(sent){
+    if(sent) showFormSuccess(btn, type, orig, con); else showFormFailed(lines, label, btn, orig, con);
   }).catch(function(){
-    openMailto(lines, label, btn, type, orig, con);
+    showFormFailed(lines, label, btn, orig, con);
   });
 }
 
-function openMailto(lines, label, btn, type, orig, con){
-  var subj = encodeURIComponent(label + ' — Hayer Home Healthcare');
-  var body = encodeURIComponent(lines.join('\n'));
-  window.open('mailto:info@hayerhhc.com?subject=' + subj + '&body=' + body, '_blank');
-  showFormSuccess(btn, type, orig, con);
+// The email service did not confirm delivery: say so, keep what was typed, and offer the phone and email.
+function showFormFailed(lines, label, btn, orig, con){
+  btn.textContent = orig;
+  btn.disabled = false;
+  btn.style.opacity = '1';
+  if(!con) return;
+  var old = con.querySelector('.form-errors');
+  if(old) old.remove();
+  var d = document.createElement('div');
+  d.className = 'form-errors';
+  d.setAttribute('role', 'alert');
+  d.style.cssText = 'grid-column:1/-1;background:#fff0f0;border:1px solid #f5c6cb;color:#8f1d14;border-radius:8px;padding:12px 14px;font-size:.88rem;font-weight:600';
+  d.innerHTML = 'Your message was not sent. Please call <a href="tel:2162906800" style="text-decoration:underline">(216) 290-6800</a>, or <a style="text-decoration:underline">email it to info@hayerhhc.com</a>. What you typed is still here, so you can also try again.';
+  d.querySelectorAll('a')[1].href = 'mailto:info@hayerhhc.com?subject=' + encodeURIComponent(label + ' \u2014 Hayer Home Healthcare') + '&body=' + encodeURIComponent(lines.join('\n'));
+  con.appendChild(d);
+  d.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 
 function showFormSuccess(btn, type, orig, con){
   btn.textContent = '\u2705 ' + (type === 'care' ? 'Request Submitted! We\u2019ll contact you within 24 hours.' : 'Application Sent! We\u2019ll be in touch soon.');
+  btn.style.whiteSpace = 'normal';
   btn.style.background = 'linear-gradient(135deg,#10b981,#059669)';
   btn.style.opacity = '1';
   btn.disabled = false;

@@ -3,7 +3,7 @@
 Production-ready website with fully functional contact forms.
 
 ## Forms
-Both forms send emails to **hayerhomehealthcare@gmail.com** via a 3-layer system:
+Both forms send emails to **info@hayerhhc.com** via a 3-layer system:
 1. **Netlify Forms** (server-side, works on Netlify hosting)
 2. **FormSubmit.co** (direct email delivery, any hosting)
 3. **mailto fallback** (opens email client if both above fail)
@@ -46,7 +46,7 @@ In Porkbun DNS, add these records:
 - Check "Enforce HTTPS" (SSL auto-configured via Let's Encrypt)
 
 ## ⚠️ IMPORTANT: Activate FormSubmit Email Delivery
-On first submission, FormSubmit.co will send a **confirmation email** to hayerhomehealthcare@gmail.com.
+On first submission, FormSubmit.co will send a **confirmation email** to info@hayerhhc.com.
 **You must click the confirmation link** to activate email delivery.
 
 After that, all form submissions will be emailed automatically.
