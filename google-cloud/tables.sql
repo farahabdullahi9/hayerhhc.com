@@ -62,6 +62,11 @@ create or replace trigger keep_bin_docs before update or delete on bin_docs for 
 create or replace trigger keep_payroll before update or delete on payroll_history for each row execute function never_change();
 create or replace trigger keep_audit before update or delete on audit for each row execute function never_change();
 
+-- Care requests and job applications from the website. Locked like every other record; removed 90 days after they were emailed.
+create table if not exists messages(id uuid primary key, body bytea not null, status text not null default 'pending' check(status in('pending','sent')), attempts int not null default 0,
+  next_at timestamptz not null default now(), created_at timestamptz not null default now(), sent_at timestamptz);
+create index if not exists messages_waiting on messages(next_at) where status='pending';
+
 -- Settings, and counters that slow down guessing.
 create table if not exists config(k text primary key, v text not null);
 create table if not exists rates(k text primary key, n int not null, until timestamptz not null);
@@ -86,4 +91,5 @@ alter table bin enable row level security;
 alter table bin_docs enable row level security;
 alter table config enable row level security;
 alter table rates enable row level security;
+alter table messages enable row level security;
 set search_path=public;

@@ -1280,6 +1280,72 @@ var require_bin = __commonJS({
   }
 });
 
+// ../server/src/messages.js
+var require_messages = __commonJS({
+  "../server/src/messages.js"(exports2, module2) {
+    "use strict";
+    var { randomUUID } = require("crypto");
+    var KINDS = { care: "Care Request", job: "Job Application" };
+    module2.exports = ({ q, vault, transport, cfg, now, log, Stop }) => {
+      const line = (v, max, label, need = true) => {
+        v = typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim() : "";
+        if (need && !v || v.length > max) throw new Stop(400, need && !v ? `${label} is required` : `${label} is too long`);
+        return v;
+      };
+      const read = (b) => {
+        b = b && typeof b === "object" ? b : {};
+        if (!Object.hasOwn(KINDS, b.kind)) throw new Stop(400, "Choose care or a job");
+        const m = {
+          kind: b.kind,
+          first: line(b.first, 80, "First name"),
+          last: line(b.last, 80, "Last name"),
+          phone: line(b.phone, 40, "Phone number"),
+          email: line(b.email, 160, "Email"),
+          zip: line(b.zip, 12, "ZIP code"),
+          who: line(b.who, 80, "Who needs care", false),
+          choice: line(b.choice, 80, b.kind === "care" ? "Service needed" : "Position", b.kind === "job" || !b.who),
+          message: typeof b.message === "string" ? b.message.replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, " ").trim() : ""
+        };
+        if (m.message.length > 3e3) throw new Stop(400, "The message is too long");
+        if (m.phone.replace(/\D/g, "").length < 10) throw new Stop(400, "Enter a 10-digit phone number");
+        if (!/^[^\s@<>,;:"()[\]\\]+@[^\s@<>,;:"()[\]\\]+\.[^\s@<>,;:"()[\]\\]{2,}$/.test(m.email)) throw new Stop(400, "Enter a valid email address");
+        return m;
+      };
+      const build = (id, m) => ({
+        from: cfg.mailFrom.replace(" Timesheets", " Website"),
+        to: cfg.officeEmail,
+        replyTo: m.email,
+        messageId: `<${id}@website.hayerhhc.com>`,
+        subject: `${KINDS[m.kind]} – Hayer Home Healthcare website`,
+        text: [`${KINDS[m.kind].toUpperCase()} FROM HAYERHHC.COM`, `Received: ${new Date(m.at).toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "full", timeStyle: "short" })}`, "", `Name: ${m.first} ${m.last}`, `Phone: ${m.phone}`, `Email: ${m.email}`, `ZIP code: ${m.zip}`, ...m.who ? [`Care is for: ${m.who}`] : [], ...m.choice ? [`${m.kind === "care" ? "Service needed" : "Position"}: ${m.choice}`] : [], ...m.message ? ["", "Message:", m.message] : [], "", "Press Reply to answer this person. Please follow up within 24 hours."].join("\n")
+      });
+      const save = async (body) => {
+        const id = randomUUID();
+        await q("insert into messages(id,body) values($1,$2)", [id, vault.seal({ ...read(body), at: now() }, "message:" + id)]);
+        return id;
+      };
+      let running = null;
+      const work = async () => {
+        if (cfg.noMail) return;
+        for (; ; ) {
+          const [r] = await q(`update messages set attempts=attempts+1, next_at=now()+interval '5 minutes' where id=(select id from messages where status='pending' and next_at<=now() order by created_at limit 1 for update skip locked) returning *`);
+          if (!r) return;
+          try {
+            await transport.sendMail(build(r.id, vault.open(r.body, "message:" + r.id)));
+            await q(`update messages set status='sent', sent_at=now() where id=$1`, [r.id]);
+          } catch (e) {
+            await q(`update messages set next_at=now()+$2*interval '1 minute' where id=$1`, [r.id, Math.min(360, 2 ** Math.min(r.attempts, 9))]);
+            log.error("website message not emailed yet:", e.code || "send error");
+          }
+        }
+      };
+      return { save, run: () => running = running || work().finally(() => {
+        running = null;
+      }), tidy: () => q(`delete from messages where status='sent' and sent_at<now()-interval '90 days'`) };
+    };
+  }
+});
+
 // ../server/src/app.js
 var require_app = __commonJS({
   "../server/src/app.js"(exports2, module2) {
@@ -1316,6 +1382,7 @@ var require_app = __commonJS({
         throw e;
       }) : local()))));
       const vault = sec.vault(cfg.dataKey), mail = makeMail({ pool: pool2, vault, transport, cfg, log });
+      const both = { ...mail, run: () => Promise.all([mail.run(), site.run()]) };
       const q = async (sql, args, db) => (await (db || pool2).query(sql, args)).rows;
       const tx = async (fn) => {
         const c = await pool2.connect();
@@ -1341,6 +1408,7 @@ var require_app = __commonJS({
         if (typeof v !== "string" || v.length < 10 || v.length > 200) throw new Stop(400, "Use a password of at least 10 characters");
         return v;
       };
+      const site = require_messages()({ q, vault, transport, cfg, now, log, Stop });
       const app2 = express();
       app2.disable("x-powered-by");
       app2.set("trust proxy", cfg.trustProxy ?? 1);
@@ -1385,7 +1453,7 @@ var require_app = __commonJS({
       if (H) app2.post(at + "/hooks/tick", async (req, res) => {
         if (!timingSafeEqual(Buffer.from(sec.sha(H.tickKey)), Buffer.from(sec.sha(req.get("X-Tick") || "")))) return res.status(404).end();
         res.json({});
-        H.after(H.tick({ mail, tidy }));
+        H.after(H.tick({ mail: both, tidy }));
       });
       const api = express.Router();
       app2.use(at + "/api", api);
@@ -1415,6 +1483,14 @@ var require_app = __commonJS({
         counts.set(k, n);
         next(n > max * (cfg.limitFactor || 1) ? new Stop(429, "Too many tries from this connection. Wait 15 minutes, or call the office at 216-290-6800.") : void 0);
       };
+      api.post("/message", limit("message", 12), async (req, res) => {
+        if ((req.body || {}).extra) return res.json({ ok: true });
+        await site.save(req.body);
+        const go = site.run();
+        if (H) H.after(go);
+        go.catch((e) => log.error("website messages:", e.message));
+        res.json({ ok: true });
+      });
       const draftDays = 14, need = async (req, db) => {
         const key = req.get("X-Key") || "";
         const [r] = UUID.test(req.params.id) && key ? await q(`select * from sheets where id=$1 and key_hash=$2 and key_expires>now()${db ? " for update" : ""}`, [req.params.id, sec.sha(key)], db) : [];
@@ -2053,7 +2129,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
           await q(`insert into backup_runs(kind,status) values($1,'requested')`, [kind], db);
           await audit(req, kind === "manual" ? "asked for a backup" : "asked for a recovery test", null, db);
         });
-        if (H) H.after(H.tick({ mail, tidy }));
+        if (H) H.after(H.tick({ mail: both, tidy }));
         res.json({ now: Date.now(), ...await backups.status(pool2) });
       });
       api.put("/office/prefs", manager, async (req, res) => {
@@ -2115,6 +2191,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         res.json(await settings(req));
       });
       const tidy = async () => {
+        await site.tidy();
         await q("delete from sheets where version=0 and key_expires<now()");
         if (H) await q("delete from rates where until<now()");
       };
@@ -2125,7 +2202,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         if (res.headersSent) return next(e);
         res.status(status).json({ message: e instanceof Stop ? e.message : status === 413 ? "That is too large to save" : "Something went wrong. Please try again.", ...e.extra || {} });
       });
-      return { app: app2, mail, tidy };
+      return { app: app2, mail: both, tidy };
     };
   }
 });
@@ -2139,7 +2216,7 @@ var require_backup_hosted = __commonJS({
     var S = require_sheet();
     var sec = require_secure();
     var sha = (b) => c.createHash("sha256").update(b).digest("hex");
-    var TABLES = ["admins", "folders", "spellings", "sheets", "submissions", "documents", "decisions", "outbox", "caregivers", "office_prefs", "payroll_open", "payroll_history", "audit", "bin", "bin_docs"];
+    var TABLES = ["admins", "folders", "spellings", "sheets", "submissions", "documents", "decisions", "outbox", "caregivers", "office_prefs", "payroll_open", "payroll_history", "audit", "bin", "bin_docs", "messages"];
     var COLS = { documents: "submission_id, sha256", bin_docs: "submission_id, bin_id, sha256" };
     var PDFS = ["documents", "bin_docs"];
     module2.exports = ({ pool: pool2, dataKey, store: store2, sql, where = "Your Supabase account", now = () => Date.now(), log = console }) => {
@@ -2308,6 +2385,10 @@ create table if not exists outbox(
 -- Set only when the email service itself reports that the message reached the mailbox.
 alter table outbox add column if not exists delivered_at timestamptz;
 create index if not exists outbox_by_submission on outbox(submission_id, id desc);
+-- Care requests and job applications from the website. Locked like every other record; removed 90 days after they were emailed.
+create table if not exists messages(id uuid primary key, body bytea not null, status text not null default 'pending' check(status in('pending','sent')), attempts int not null default 0,
+  next_at timestamptz not null default now(), created_at timestamptz not null default now(), sent_at timestamptz);
+create index if not exists messages_waiting on messages(next_at) where status='pending';
 create index if not exists outbox_waiting on outbox(next_at) where status='pending';
 create index if not exists submissions_by_time on submissions(submitted_at desc);
 create index if not exists sheets_by_folder on sheets(folder_id);
