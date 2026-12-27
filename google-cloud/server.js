@@ -453,13 +453,13 @@ var require_sheet = __commonJS({
         return m <= 168 * 60 ? m : NaN;
       };
       const payOpen = (done, nowMs) => done.length ? addDays([...done].sort().pop(), 14) : addDays(payStart(local(nowMs).date), -14);
-      const payroll = (start, list, people, draft, nowMs) => {
+      const payroll = (start, list, people, draft, nowMs, gone = /* @__PURE__ */ new Set()) => {
         const by = /* @__PURE__ */ new Map(), wk = [start, addDays(start, 7)], end = addDays(start, 13), day = (x) => local(x[0]).date, rows0 = draft && draft.rows || {};
         list.filter((r) => r.status !== "replaced" && r.start <= end && r.end >= start).forEach((r) => {
           const k = nameKey(r.caregiver);
           by.set(k, [...by.get(k) || [], r]);
         });
-        const rows = people.map((c) => {
+        const all = people.map((c) => {
           const mine = by.get(nameKey(c.name)) || [], d = rows0[c.id] || {}, weeks = wk.map((w, n) => {
             const last = addDays(w, 6), inW = (r) => r.spans.filter((x) => day(x) >= w && day(x) <= last), sheets = mine.filter((r) => inW(r).length), ok = sheets.filter((r) => r.status === "approved"), wait2 = sheets.filter((r) => r.status !== "approved");
             const typed = d["w" + (n + 1)] || null;
@@ -478,8 +478,12 @@ var require_sheet = __commonJS({
           const like = people.find((p) => p.id !== c.id && similar(p.name, c.name));
           return { id: c.id, name: c.name, weeks, total: weeks[0].minutes + weeks[1].minutes, notes: d.notes || "", same, like: like ? like.name : "", sheets: mine.filter((r) => r.status === "approved").map((r) => r.no) };
         });
-        const tot = (f) => rows.reduce((n, r) => n + f(r), 0), live2 = [...by.values()].flat().filter((r) => r.spans.some((x) => day(x) >= start && day(x) <= end));
-        return { start, end, mid: wk[1], rows, week1: tot((r) => r.weeks[0].minutes), week2: tot((r) => r.weeks[1].minutes), total: tot((r) => r.total), approved: live2.filter((r) => r.status === "approved").length, pending: live2.filter((r) => r.status !== "approved").map((r) => r.id), missing: tot((r) => r.weeks.filter((w) => w.missing).length), over: nowMs >= moment(addDays(end, 1), "00:00") };
+        const off = (r) => {
+          const d = rows0[r.id] || {};
+          return d.off !== void 0 ? d.off : gone.has(r.id) && r.weeks.every((w) => w.none && !w.typed);
+        }, rows = all.filter((r) => !off(r)), removed = all.filter(off).map((r) => ({ id: r.id, name: r.name, minutes: r.total })), names = new Set(rows.map((r) => nameKey(r.name)));
+        const tot = (f) => rows.reduce((n, r) => n + f(r), 0), live2 = [...by.values()].flat().filter((r) => names.has(nameKey(r.caregiver)) && r.spans.some((x) => day(x) >= start && day(x) <= end));
+        return { start, end, mid: wk[1], rows, removed, week1: tot((r) => r.weeks[0].minutes), week2: tot((r) => r.weeks[1].minutes), total: tot((r) => r.total), approved: live2.filter((r) => r.status === "approved").length, pending: live2.filter((r) => r.status !== "approved").map((r) => r.id), missing: tot((r) => r.weeks.filter((w) => w.missing).length), over: nowMs >= moment(addDays(end, 1), "00:00") };
       };
       const payLate = (done, list, people, seen, nowMs) => done.flatMap((h) => {
         const now2 = payroll(h.start, list, people, null, nowMs), was = new Map(h.rows.map((r) => [r.id, r]));
@@ -488,6 +492,14 @@ var require_sheet = __commonJS({
           return a === b || seen.includes(key) ? [] : [{ key, start: h.start, end: h.end, name: r.name, was: a, now: b }];
         });
       });
+      const payGone = (start, done, open) => {
+        const out = /* @__PURE__ */ new Set(), l = [...done.map((h) => [h.start, h.rows.map((r) => r.id), (h.removed || []).map((r) => r.id)]), ...open.map(([s2, d]) => [s2, Object.keys(d.rows || {}).filter((k) => d.rows[k].off === false), Object.keys(d.rows || {}).filter((k) => d.rows[k].off)])].filter((x) => x[0] < start).sort((a, b) => a[0] < b[0] ? -1 : 1);
+        l.forEach(([, on, off]) => {
+          on.forEach((k) => out.delete(k));
+          off.forEach((k) => out.add(k));
+        });
+        return out;
+      };
       const payEdit = (draft, b, people, by, iso) => {
         const d = { rows: {}, seen: [], ...JSON.parse(JSON.stringify(draft || {})) };
         if (b.seen !== void 0) {
@@ -496,6 +508,10 @@ var require_sheet = __commonJS({
           return d;
         }
         if (!people.some((c) => c.id === b.id)) return "Caregiver not found";
+        if (typeof b.off === "boolean") {
+          d.rows[b.id] = { off: b.off };
+          return d;
+        }
         const r = d.rows[b.id] = d.rows[b.id] || {};
         for (const k of ["w1", "w2"]) if (b[k] !== void 0) {
           if (b[k] === null) delete r[k];
@@ -506,21 +522,27 @@ var require_sheet = __commonJS({
         return d;
       };
       const payBrief = (h) => ({ start: h.start, end: h.end, total: h.total, people: h.rows.filter((r) => r.total).length, by: h.by, at: h.at });
-      const ORIGINALS = "Signatures are from the original timesheet, before the correction.";
-      const asPrinted = (rec) => rec.office ? { ...rec, office: null, corrected: true, line: rec.data.cgSig || rec.data.clSig ? ORIGINALS : "" } : rec;
+      const unsigned = (data) => {
+        const d = JSON.parse(JSON.stringify(data));
+        for (const x of [d, ...d.days]) {
+          delete x.cgSig;
+          delete x.clSig;
+        }
+        return d;
+      };
       const revised = (rec) => rec.version > 1 ? ` – Revised version ${rec.version}` : "";
       const subject = (rec) => `Hayer Home Healthcare – ${kind(rec)} Timesheet – ${rec.data.client.trim()} – ${rec.data.caregiver.trim()} – ${datesText(rec.type, rec.data)}${revised(rec)}`;
       const fileName = (rec) => {
         const c = (v) => v.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
         const us = (d) => `${d.slice(5, 7)}-${d.slice(8)}-${d.slice(0, 4)}`;
-        if (rec.type === "weekly") return `${c(rec.data.caregiver)} – Week ${us(rec.data.start)} to ${us(rec.data.end)}${revised(rec)}.pdf`;
-        return `${c(rec.data.client)} – ${c(rec.data.caregiver)} – ${kind(rec)} – ${us(rec.data.start)}${revised(rec)}.pdf`;
+        if (rec.type === "weekly") return `${c(rec.data.caregiver)} – Week ${us(rec.data.start)} to ${us(rec.data.end)}.pdf`;
+        return `${c(rec.data.client)} – ${c(rec.data.caregiver)} – ${kind(rec)} – ${us(rec.data.start)}.pdf`;
       };
       const emailText = (rec) => {
         const { type, data } = rec, con = worked(data).filter((i) => data.days[i].concerns.length), nm = (i) => `${slotName(type, data, i)} ${fmtUS(dateOf(type, data, i))}`;
         return [
           ...rec.entered ? [`ENTERED BY THE OFFICE: ${rec.entered.by}, ${fmtStamp(rec.entered.at)}`, `Reason: ${rec.entered.reason}`, "Not signed electronically by the caregiver or the client.", ""] : [],
-          ...rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...rec.office.reason ? [`Reason: ${rec.office.reason}`] : [], ...rec.office.changes, ...rec.entered ? [] : ["The signatures on the PDF are from the original timesheet. The caregiver and client did not sign this corrected version. The original is unchanged and stays on file."], ""] : [],
+          ...rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...rec.office.reason ? [`Reason: ${rec.office.reason}`] : [], ...rec.office.changes, ...rec.entered ? [] : ["The corrected hours below are for the office and payroll. The attached PDF is the original timesheet, exactly as the caregiver and client signed it."], ""] : [],
           ...con.length ? ["CONCERN REPORTED:", ...con.map((i) => `${nm(i)}: ${data.days[i].concerns.join(", ")}. ${data.days[i].concernText.trim()}`), ""] : [],
           `Client: ${data.client.trim()}`,
           `HHA / Caregiver: ${data.caregiver.trim()}`,
@@ -532,7 +554,7 @@ var require_sheet = __commonJS({
           `Submission ID: ${rec.no}`,
           `Submitted: ${fmtStamp(rec.submittedAt)}`,
           "",
-          `The completed timesheet, with tasks${rec.entered ? "" : " and signatures"}, is attached as a PDF. The same PDF is filed in the client’s folder in the Office Administrator Portal.`
+          `${rec.office && !rec.entered ? "The original signed timesheet" : `The completed timesheet, with tasks${rec.entered ? "" : " and signatures"},`} is attached as a PDF. The same PDF is filed in the client’s folder in the Office Administrator Portal.`
         ].join("\n");
       };
       const csv = (rows) => {
@@ -589,7 +611,7 @@ var require_sheet = __commonJS({
         clean,
         finalData,
         altered,
-        asPrinted,
+        unsigned,
         officeFix,
         officeEntry,
         officeProblems,
@@ -600,6 +622,7 @@ var require_sheet = __commonJS({
         payOpen,
         payroll,
         payLate,
+        payGone,
         payEdit,
         payBrief,
         clash,
@@ -661,7 +684,7 @@ var require_pdf = __commonJS({
       "use strict";
       const NAVY = "#0b2a5b", INK = "#111418", LINE = "#3d4350", TINT = "#e6eef8";
       function draw(doc, rec, logo) {
-        rec = S.asPrinted(rec);
+        if (rec.office && !rec.entered) throw new Error("A corrected timesheet has no PDF of its own. Use the signed original.");
         const { type, data } = rec, L = 36, R = 576, W = R - L, weekly = type === "weekly", on = S.worked(data);
         const f = (b, size, color) => doc.font(b ? "bold" : "body").fontSize(size).fillColor(color || INK);
         const text = (s, x, y2, w, o2) => doc.text(s, x, y2, Object.assign({ width: w, lineBreak: false }, o2));
@@ -778,7 +801,7 @@ var require_pdf = __commonJS({
         };
         line("HHA / Caregiver name", data.caregiver, L, 104, 312);
         line("Client name", data.client, 324, 104, R);
-        fit(`${weekly ? "Week" : "Service date"}: ${S.datesText(type, data)}${rec.version > 1 && !rec.corrected ? `     Revised version ${rec.version}` : ""}`, L, 123, W, false, 8.4);
+        fit(`${weekly ? "Week" : "Service date"}: ${S.datesText(type, data)}`, L, 123, W, false, 8.4);
         y = 138;
         if (weekly) {
           const X = [L, 98, 152, 250, 312, 444, R], hh = 17, lh = (i) => data.days[i].shifts.length > 2 ? 7.3 : 8.4, rh = (i) => Math.max(25, 4 + lh(i) * data.days[i].shifts.length), top = y - 4, stamp = (v) => {
@@ -823,7 +846,7 @@ var require_pdf = __commonJS({
           text("Weekly total", L, y + 3.5, X[3] - L - 8, { align: "right" });
           fit(S.totalText(S.totalMin(type, data)), X[3] + 6, y + 3.5, R - X[3] - 12, true, 9.4);
           y += 22;
-          const ty = y, H2 = W / 2, halves = [[0, 1, 4], [2, 3, 5]], base = typedIn ? 703 : rec.line ? 720 : 731, room = base - ty, long = need(6.6), kh = Math.min(12.4, Math.max(8.4, (room - 16 - 9 - Math.max(58, 46 + long)) / 14)), tb = ty + 16 + 14 * kh, cw = 14.5, z = Math.min(7.8, kh * 0.66), k8 = Math.min(1, (kh - 1.6) / 8);
+          const ty = y, H2 = W / 2, halves = [[0, 1, 4], [2, 3, 5]], base = typedIn ? 703 : 731, room = base - ty, long = need(6.6), kh = Math.min(12.4, Math.max(8.4, (room - 16 - 9 - Math.max(58, 46 + long)) / 14)), tb = ty + 16 + 14 * kh, cw = 14.5, z = Math.min(7.8, kh * 0.66), k8 = Math.min(1, (kh - 1.6) / 8);
           doc.save().roundedRect(L, ty, W, tb - ty, 5).clip().rect(L, ty, W, 16).fill(TINT).restore();
           halves.forEach((gs, side) => {
             const x0 = L + side * H2, x1 = x0 + H2, tx = (i) => x1 - 7 * cw + i * cw;
@@ -880,10 +903,6 @@ var require_pdf = __commonJS({
             fit("Signed electronically", x + sw * 0.45, y + sh - 11, sw * 0.55 - 8, false, 6.8, { align: "right" }, "#4a5160");
           });
           y += sh + 4;
-          if (rec.line) {
-            fit(rec.line, L, y - 1, W, false, 7.6, { align: "center" });
-            y += 11;
-          }
           if (typedIn) {
             officeNote(y - 1);
             y += 27;
@@ -939,7 +958,7 @@ var require_pdf = __commonJS({
           }
           box(ty, ym + 2);
           y = ym + 6;
-          const room = 776 - y - (typedIn ? 93 : rec.line ? 78 : 67), sg = need(7) > room - 128 ? 84 : 128;
+          const room = 776 - y - (typedIn ? 93 : 67), sg = need(7) > room - 128 ? 84 : 128;
           y = notesBox(y, 36, room - sg) + 6;
           const half = (W - 14) / 2;
           [["HHA / Caregiver signature", data.cgSig, d.cgSig], ["Client signature", data.clSig, d.clSig]].forEach(([n, s, on1], k) => {
@@ -956,10 +975,6 @@ var require_pdf = __commonJS({
             }
           });
           y += sg + 10;
-          if (rec.line) {
-            fit(rec.line, L, y - 5, W, false, 8, { align: "center" });
-            y += 9;
-          }
           if (typedIn) {
             officeNote(y - 4);
             y += 26;
@@ -1070,7 +1085,13 @@ var require_mail = __commonJS({
         if (cfg.noCopy || !cfg.recoveryEmails.includes(v.copyTo) || v.copyTo === cfg.officeEmail) v.copyTo = "";
         return v;
       };
-      function build(row, pref) {
+      const original = async (id) => {
+        for (const x of (await pool2.query("select b.id, b.record, d.pdf from submissions a join submissions b on b.sheet_id=a.sheet_id join documents d on d.submission_id=b.id where a.id=$1 order by b.version desc", [id])).rows) {
+          const r = vault.open(x.record, x.id);
+          if (!r.office && !r.entered) return vault.openBytes(x.pdf, "pdf:" + x.id);
+        }
+      };
+      async function build(row, pref) {
         const rec = vault.open(row.record, row.submission_id);
         const base = { from: cfg.mailFrom, to: cfg.officeEmail, ...pref.copyTo ? { cc: pref.copyTo } : {}, messageId: `<${row.submission_id}.${row.id}@timesheets.hayerhhc.com>` };
         if (cfg.emailMode !== "full") return { ...base, subject: "Hayer Home Healthcare – a timesheet was submitted", text: `Submission ID: ${rec.no}
@@ -1079,7 +1100,7 @@ Sign in to review it: ${cfg.publicUrl}/#office
         const hot = pref.urgent && S.hasConcern(rec.data);
         return { ...base, ...hot ? { priority: "high" } : {}, subject: (hot ? "CONCERN REPORTED – " : "") + S.subject(rec), text: S.emailText(rec) + `
 
-Office portal: ${cfg.publicUrl}/#office`, attachments: [{ filename: S.fileName(rec), content: vault.openBytes(row.pdf, "pdf:" + row.submission_id), contentType: "application/pdf" }] };
+Office portal: ${cfg.publicUrl}/#office`, attachments: [{ filename: S.fileName(rec), content: rec.office && !rec.entered ? await original(row.submission_id) : vault.openBytes(row.pdf, "pdf:" + row.submission_id), contentType: "application/pdf" }] };
       }
       let running = null;
       async function work() {
@@ -1090,7 +1111,7 @@ Office portal: ${cfg.publicUrl}/#office`, attachments: [{ filename: S.fileName(r
         returning o.id, o.attempts, o.submission_id, s.record, d.pdf`);
           if (!row) return;
           try {
-            await transport.sendMail(build(row, await prefs()));
+            await transport.sendMail(await build(row, await prefs()));
             await pool2.query(`update outbox set status='sent', sent_at=now(), last_error=null where id=$1`, [row.id]);
           } catch (e) {
             await pool2.query(`update outbox set status=$2, last_error=$3, next_at=now()+$4*interval '1 minute' where id=$1`, [row.id, row.attempts >= 12 ? "failed" : "pending", String(e.code || "send error").slice(0, 80), Math.min(360, 2 ** row.attempts)]);
@@ -1320,9 +1341,10 @@ var require_app = __commonJS({
           if (!S.overlap(spans, x.spans)) continue;
           if (S.nameKey(x.client) === S.nameKey(data.client) || to.id !== UNKNOWN && o.folder_id === to.id) throw new Stop(409, office || entered ? "Not saved: another timesheet for this caregiver and client already covers some of these hours." : "Not submitted: the office already has a timesheet for this caregiver and client covering some of these hours. If that one is wrong, call the office at 216-290-6800.", { duplicate: true });
         }
-        const id = randomUUID(), at2 = new Date(now()), rec = { type: r.type, data, version: r.version + 1, no: sec.subNo(S.local(now()).date), submittedAt: at2.toISOString(), ...entered ? { entered } : {}, ...office ? { office } : {} }, pdf = await renderPdf(rec);
+        const id = randomUUID(), at2 = new Date(now()), rec = { type: r.type, data, version: r.version + 1, no: sec.subNo(S.local(now()).date), submittedAt: at2.toISOString(), ...entered ? { entered } : {}, ...office ? { office } : {} }, kept = office && !entered ? await signedPdf(r.id, db) : null, pdf = kept ? kept.pdf : await renderPdf(rec);
         await q("insert into submissions values($1,$2,$3,$4,$5,$6,$7,$8,$9)", [id, r.id, rec.version, rec.no, to.id, at2, data.start, vault.seal(rec, id), vault.seal(S.summary(rec), "sum:" + id)], db);
         await q("insert into documents values($1,$2,$3)", [id, vault.sealBytes(pdf, "pdf:" + id), sec.sha(pdf)], db);
+        if (!office) await comeBack(key, db);
         await q(`update sheets set status='submitted', version=$2, caregiver_key=$3, start=$4, folder_id=$5, why=$6, suggest=$7, data=$8, rev=rev+1, key_expires=now()+$9*interval '1 minute' where id=$1`, [r.id, rec.version, key, data.start, to.id, to.why || null, to.suggest || null, vault.seal(data, r.id), office || entered ? 0 : 30], db);
         await q("insert into outbox(submission_id) values($1)", [id], db);
         await audit(req, office ? "corrected timesheet" : entered ? "added timesheet for a client" : "timesheet submitted", rec.no, db);
@@ -1362,8 +1384,8 @@ var require_app = __commonJS({
         res.json({ rev: out.rev, sheet: { ...await mine(n), key: out.key } });
       });
       const sendPdf = async (req, res, b) => {
-        const [d] = await q("select pdf from documents where submission_id=$1", [b.id]), rec = vault.open(b.record, b.id);
-        res.set({ "Content-Type": "application/pdf", "Content-Disposition": disposition(S.fileName(rec), { type: req.query.download ? "attachment" : "inline" }), "Content-Security-Policy": "frame-ancestors 'none'" }).send(vault.openBytes(d.pdf, "pdf:" + b.id));
+        const rec = vault.open(b.record, b.id), x = rec.office && !rec.entered ? await signedPdf(b.sheet_id) : { pdf: vault.openBytes((await q("select pdf from documents where submission_id=$1", [b.id]))[0].pdf, "pdf:" + b.id) };
+        res.set({ "Content-Type": "application/pdf", "Content-Disposition": disposition(S.fileName(x.data ? { type: rec.type, data: x.data } : rec), { type: req.query.download ? "attachment" : "inline" }), "Content-Security-Policy": "frame-ancestors 'none'" }).send(x.pdf);
       };
       api.get("/sheets/:id/pdf", async (req, res) => {
         const r = await need(req);
@@ -1474,7 +1496,11 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
           added = true;
         }
         if (added) rows = await read();
-        return rows.map((r) => ({ id: r.id, ...vault.open(r.info, "cg:" + r.id) }));
+        return rows.map((r) => ({ id: r.id, ...vault.open(r.info, "cg:" + r.id) })).filter((c) => !c.gone);
+      };
+      const comeBack = async (key, db) => {
+        const [r] = await q("select * from caregivers where name_key=$1", [key], db);
+        if (r && vault.open(r.info, "cg:" + r.id).gone) await q("delete from caregivers where id=$1", [r.id], db);
       };
       const pulse = async () => {
         const [x] = await q(`select md5(concat_ws('|',
@@ -1517,6 +1543,10 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
           if (!r.office && !r.entered) return { id: x.id, data: r.data };
         }
       }, signedData = async (...a) => (await signedBy(...a) || {}).data;
+      const signedPdf = async (sheetId, db) => {
+        const x = await signedBy(sheetId, db), [d] = await q("select pdf from documents where submission_id=$1", [x.id], db);
+        return { ...x, pdf: vault.openBytes(d.pdf, "pdf:" + x.id) };
+      };
       const detail = async (id) => {
         const b = await sub({ params: { id } }), [d] = await q("select * from decisions where submission_id=$1", [id]), rec = vault.open(b.record, b.id), was = rec.office && !rec.entered ? await signedBy(b.sheet_id) : null;
         return {
@@ -1527,7 +1557,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
           entered: rec.entered || null,
           signed: was && was.data,
           signedId: was && was.id,
-          fileName: S.fileName(rec),
+          fileName: S.fileName(was ? { type: rec.type, data: was.data } : rec),
           decision: d ? { action: d.action, by: d.by_name, at: d.at, reason: d.reason ? vault.open(d.reason, id) : "" } : null,
           versions: await q('select id, version, submitted_at "submittedAt" from submissions where sheet_id=$1 order by version', [b.sheet_id]),
           now: now()
@@ -1643,6 +1673,57 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         await q("delete from folders where id=$1", [f.id], db);
         await audit(req, "removed empty folder", f.id, db);
       }));
+      const purge = async (ids, req, db) => {
+        if (!ids.length) return;
+        await q(`select set_config('hts.delete','on',true)`, [], db);
+        const nos = await q("select no from submissions where sheet_id=any($1) order by submitted_at", [ids], db);
+        for (const t of ["outbox", "decisions", "documents"]) await q(`delete from ${t} where submission_id in(select id from submissions where sheet_id=any($1))`, [ids], db);
+        await q("delete from submissions where sheet_id=any($1)", [ids], db);
+        await q("delete from sheets where id=any($1)", [ids], db);
+        await q(`select set_config('hts.delete','',true)`, [], db);
+        for (const x of nos) await audit(req, "deleted timesheet", x.no, db);
+        for (const c of await q("select id, info from caregivers c where not exists(select 1 from sheets s where s.caregiver_key=c.name_key)", [], db)) if (vault.open(c.info, "cg:" + c.id).gone) await q("delete from caregivers where id=$1", [c.id], db);
+      };
+      api.post("/office/delete", admin, filing(async (req, db, l) => {
+        const { kind, id, count, sheets: too } = req.body;
+        if (req.body.confirm !== "DELETE") throw new Stop(400, "Type DELETE to confirm");
+        if (!UUID.test(id)) throw new Stop(404, "Not found");
+        const same = (ids) => {
+          if (ids.length !== count) throw new Stop(409, "This changed while you were looking. Close this, check again, then delete.");
+          return ids;
+        };
+        if (kind === "timesheet") return purge([(await sub(req2(id), db)).sheet_id], req, db);
+        if (kind === "client") {
+          const f = pick(l, id);
+          if (f.kind === "unknown") throw new Stop(400, "UNKNOWN TIMESHEETS cannot be deleted");
+          const tree = [f.id];
+          for (const x of tree) tree.push(...l.filter((y) => y.parent === x).map((y) => y.id));
+          await purge(same((await q("select id from sheets where folder_id=any($1)", [tree], db)).map((r) => r.id)), req, db);
+          await q("delete from folders where id=any($1)", [tree], db);
+          await audit(req, f.kind === "client" ? "deleted client" : "deleted folder", f.id, db);
+          return;
+        }
+        if (kind === "caregiver") {
+          const [c] = await q("select * from caregivers where id=$1 for update", [id], db);
+          if (!c || vault.open(c.info, "cg:" + c.id).gone) throw new Stop(404, "Caregiver not found");
+          const ids = same((await q("select id from sheets where caregiver_key=$1 and version>0", [c.name_key], db)).map((r) => r.id));
+          for (const p of await q("select start::text s, value from payroll_open", [], db)) {
+            const d = vault.open(p.value, "payopen:" + p.s);
+            if (d.rows && d.rows[c.id]) {
+              delete d.rows[c.id];
+              await q("update payroll_open set value=$2, updated_at=now() where start=$1", [p.s, vault.seal(d, "payopen:" + p.s)], db);
+            }
+          }
+          if (too === true || !ids.length) {
+            await q("delete from caregivers where id=$1", [c.id], db);
+            await purge(ids, req, db);
+          } else await q("update caregivers set info=$2, updated_at=now() where id=$1", [c.id, vault.seal({ name: vault.open(c.info, "cg:" + c.id).name, phone: "", email: "", notes: "", clients: [], gone: true }, "cg:" + c.id)], db);
+          await audit(req, "deleted caregiver", c.id, db);
+          return;
+        }
+        throw new Stop(400, "Choose what to delete");
+      }));
+      const req2 = (id) => ({ params: { id } });
       api.post("/office/folders/:id/timesheets", admin, async (req, res) => {
         const type = req.body.type, reason = text(req.body.reason, 200, "A reason");
         if (!["daily", "weekly"].includes(type)) throw new Stop(400, "Choose a daily or weekly timesheet");
@@ -1684,6 +1765,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         const name = neat(text(req.body.name, S.MAX.name, "The caregiver’s name")), id = randomUUID();
         if (!S.fullName(name)) throw new Stop(400, "Enter the caregiver’s first and last name");
         const info = { name, ...await contact(req.body) };
+        await comeBack(vault.index(S.nameKey(name)));
         const [r] = await q("insert into caregivers(id,name_key,info) values($1,$2,$3) on conflict do nothing returning id", [id, vault.index(S.nameKey(name)), vault.seal(info, "cg:" + id)]);
         if (!r) throw new Stop(409, "There is already a record for that caregiver");
         await audit(req, "added caregiver record", id);
@@ -1704,8 +1786,8 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         return r ? vault.open(r.value, "payopen:" + start) : null;
       };
       const payView = async (want, db) => {
-        const list = await fullList(db), people = await staff(list), done = await payDone(db), open = S.payOpen(done.map((h) => h.start), now()), start = want || open, saved = done.find((h) => h.start === start) || null, draft = await payDraft(start, db), seen = [...done.flatMap((h) => h.seen || []), ...(await q("select start::text s, value from payroll_open", [], db)).flatMap((r) => vault.open(r.value, "payopen:" + r.s).seen || [])];
-        return { now: now(), open, saved, view: saved || S.payroll(start, list, people, draft, now()), history: done.map(S.payBrief), late: S.payLate(done, list, people, seen, now()), seen: draft && draft.seen || [] };
+        const list = await fullList(db), people = await staff(list), done = await payDone(db), open = S.payOpen(done.map((h) => h.start), now()), start = want || open, saved = done.find((h) => h.start === start) || null, drafts = (await q("select start::text s, value from payroll_open", [], db)).map((r) => [r.s, vault.open(r.value, "payopen:" + r.s)]), draft = (drafts.find((d) => d[0] === start) || [])[1] || null, seen = [...done.flatMap((h) => h.seen || []), ...drafts.flatMap((d) => d[1].seen || [])];
+        return { now: now(), open, saved, view: saved || S.payroll(start, list, people, draft, now(), S.payGone(start, done, drafts)), history: done.map(S.payBrief), late: S.payLate(done, list, people, seen, now()), seen: draft && draft.seen || [] };
       };
       const payDate = (req) => {
         if (!S.isPay(req.params.start)) throw new Stop(404, "That is not the first day of a pay period");
@@ -1729,7 +1811,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         const d = S.payEdit(await payDraft(start, db), req.body || {}, await staff([]), req.user.name, new Date(now()).toISOString());
         if (typeof d === "string") throw new Stop(400, d);
         await q("insert into payroll_open values($1,$2,now()) on conflict(start) do update set value=excluded.value, updated_at=now()", [start, vault.seal(d, "payopen:" + start)], db);
-        await audit(req, req.body.seen ? "settled a payroll change" : req.body.notes !== void 0 ? "changed payroll notes" : "corrected payroll hours", start, db);
+        await audit(req, req.body.off === true ? "removed a name from payroll" : req.body.off === false ? "put a name back on payroll" : req.body.seen ? "settled a payroll change" : req.body.notes !== void 0 ? "changed payroll notes" : "corrected payroll hours", start, db);
         return payView(start, db);
       }));
       api.post("/office/payroll/:start/finish", admin, payTx(async (req, db, start) => {
@@ -2020,7 +2102,9 @@ create table if not exists backup_runs(id bigserial primary key, kind text not n
   started_at timestamptz not null default now(), finished_at timestamptz, message text not null default '', info jsonb not null default '{}');
 create table if not exists backup_state(id int primary key check(id=1), seen_at timestamptz not null, next_at timestamptz not null, places jsonb not null);
 create table if not exists audit(id bigserial primary key, at timestamptz not null default now(), admin_id bigint, action text not null, target text, ip text);
-create or replace function never_change() returns trigger language plpgsql as $$ begin raise exception '% records are permanent', tg_table_name; end $$;
+-- Records never change. A timesheet can only be deleted by the office's own Delete button, which switches this on for that one step. Payroll history and the activity log can never be deleted.
+create or replace function never_change() returns trigger language plpgsql as $$ begin
+  if tg_op='DELETE' and tg_table_name in('submissions','documents','decisions') and coalesce(current_setting('hts.delete', true),'')='on' then return old; end if; raise exception '% records are permanent', tg_table_name; end $$;
 create or replace trigger keep_submissions before update or delete on submissions for each row execute function never_change();
 create or replace trigger keep_documents before update or delete on documents for each row execute function never_change();
 create or replace trigger keep_decisions before update or delete on decisions for each row execute function never_change();

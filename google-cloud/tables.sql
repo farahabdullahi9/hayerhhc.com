@@ -45,7 +45,8 @@ create table if not exists backup_runs(id bigserial primary key, kind text not n
   started_at timestamptz not null default now(), finished_at timestamptz, message text not null default '', info jsonb not null default '{}');
 create table if not exists backup_state(id int primary key check(id=1), seen_at timestamptz not null, next_at timestamptz not null, places jsonb not null);
 create table if not exists audit(id bigserial primary key, at timestamptz not null default now(), admin_id bigint, action text not null, target text, ip text);
-create or replace function never_change() returns trigger language plpgsql as $$ begin raise exception '% records are permanent', tg_table_name; end $$;
+create or replace function never_change() returns trigger language plpgsql as $$ begin
+  if tg_op='DELETE' and tg_table_name in('submissions','documents','decisions') and coalesce(current_setting('hts.delete', true),'')='on' then return old; end if; raise exception '% records are permanent', tg_table_name; end $$;
 create or replace trigger keep_submissions before update or delete on submissions for each row execute function never_change();
 create or replace trigger keep_documents before update or delete on documents for each row execute function never_change();
 create or replace trigger keep_decisions before update or delete on decisions for each row execute function never_change();
