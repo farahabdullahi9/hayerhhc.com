@@ -530,8 +530,7 @@ var require_sheet = __commonJS({
         }
         return d;
       };
-      const revised = (rec) => rec.version > 1 ? ` – Revised version ${rec.version}` : "";
-      const subject = (rec) => `Hayer Home Healthcare – ${kind(rec)} Timesheet – ${rec.data.client.trim()} – ${rec.data.caregiver.trim()} – ${datesText(rec.type, rec.data)}${revised(rec)}`;
+      const subject = (rec) => `Hayer Home Healthcare – ${kind(rec)} Timesheet – ${rec.data.client.trim()} – ${rec.data.caregiver.trim()} – ${datesText(rec.type, rec.data)}`;
       const fileName = (rec) => {
         const c = (v) => v.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
         const us = (d) => `${d.slice(5, 7)}-${d.slice(8)}-${d.slice(0, 4)}`;
@@ -542,12 +541,12 @@ var require_sheet = __commonJS({
         const { type, data } = rec, con = worked(data).filter((i) => data.days[i].concerns.length), nm = (i) => `${slotName(type, data, i)} ${fmtUS(dateOf(type, data, i))}`;
         return [
           ...rec.entered ? [`ENTERED BY THE OFFICE: ${rec.entered.by}, ${fmtStamp(rec.entered.at)}`, `Reason: ${rec.entered.reason}`, "Not signed electronically by the caregiver or the client.", ""] : [],
-          ...rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...rec.office.reason ? [`Reason: ${rec.office.reason}`] : [], ...rec.office.changes, ...rec.entered ? [] : ["The corrected hours below are for the office and payroll. The attached PDF is the original timesheet, exactly as the caregiver and client signed it."], ""] : [],
           ...con.length ? ["CONCERN REPORTED:", ...con.map((i) => `${nm(i)}: ${data.days[i].concerns.join(", ")}. ${data.days[i].concernText.trim()}`), ""] : [],
           `Client: ${data.client.trim()}`,
           `HHA / Caregiver: ${data.caregiver.trim()}`,
           `${type === "weekly" ? "Week" : "Service date"}: ${datesText(type, data)}`,
           "",
+          ...rec.office && !rec.entered ? ["Hours for payroll:"] : [],
           ...worked(data).map((i) => `${nm(i)}: ${data.days[i].shifts.map(shiftText).join(", ")}, ${dur(dayMin(type, data, i))}`),
           `Total: ${totalText(totalMin(type, data))}`,
           "",
