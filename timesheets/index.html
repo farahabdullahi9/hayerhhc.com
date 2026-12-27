@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src https://hayer-timesheets-659612226883.us-central1.run.app; form-action 'none'; base-uri 'none'">
+<meta name="timesheets-server" content="https://hayer-timesheets-659612226883.us-central1.run.app/timesheets">
 <meta name="referrer" content="no-referrer">
 <title>Hayer Home Healthcare timesheets</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -22,6 +23,7 @@
   <p class="need">Need help? Call the office at <a href="tel:2162906800">216-290-6800</a>.</p>
   <div class="remind"><h2>Important reminders</h2><ul>
     <li>Please notify the office at <b>216-290-6800</b> of any changes, including hospitalizations, falls, schedule changes, or cancellations.</li>
+    <li class="must">Timesheet submission rule: <b>Submit one separate timesheet for each client.</b></li>
     <li class="must">Timesheets are due <b>every Monday by 12:00 PM (noon), without exception.</b></li>
     <li class="must">Supervisor approval confirms the hours worked. <b>Unauthorized hours or shifts will not be paid.</b> Contact the office with any questions or concerns.</li></ul></div>
 </section>
@@ -30,9 +32,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="wrap">Please turn on JavaScript to use the timesheet, or call the office at 216-290-6800.</p></noscript>
 <script src="sheet.js"></script>
-<script src="pdfkit.standalone.js"></script>
-<script src="pdf.js"></script>
-<script src="local.js"></script>
+<script src="api.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
