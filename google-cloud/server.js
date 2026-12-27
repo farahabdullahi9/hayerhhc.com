@@ -506,15 +506,8 @@ var require_sheet = __commonJS({
         return d;
       };
       const payBrief = (h) => ({ start: h.start, end: h.end, total: h.total, people: h.rows.filter((r) => r.total).length, by: h.by, at: h.at });
-      const asPrinted = (rec) => {
-        if (!rec.office) return rec;
-        const data = JSON.parse(JSON.stringify(rec.data));
-        for (const x of [data, ...data.days]) {
-          delete x.cgSig;
-          delete x.clSig;
-        }
-        return { ...rec, data, office: null, unsigned: true };
-      };
+      const ORIGINALS = "Signatures are from the original timesheet, before the correction.";
+      const asPrinted = (rec) => rec.office ? { ...rec, office: null, corrected: true, line: rec.data.cgSig || rec.data.clSig ? ORIGINALS : "" } : rec;
       const revised = (rec) => rec.version > 1 ? ` – Revised version ${rec.version}` : "";
       const subject = (rec) => `Hayer Home Healthcare – ${kind(rec)} Timesheet – ${rec.data.client.trim()} – ${rec.data.caregiver.trim()} – ${datesText(rec.type, rec.data)}${revised(rec)}`;
       const fileName = (rec) => {
@@ -527,7 +520,7 @@ var require_sheet = __commonJS({
         const { type, data } = rec, con = worked(data).filter((i) => data.days[i].concerns.length), nm = (i) => `${slotName(type, data, i)} ${fmtUS(dateOf(type, data, i))}`;
         return [
           ...rec.entered ? [`ENTERED BY THE OFFICE: ${rec.entered.by}, ${fmtStamp(rec.entered.at)}`, `Reason: ${rec.entered.reason}`, "Not signed electronically by the caregiver or the client.", ""] : [],
-          ...rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...rec.office.reason ? [`Reason: ${rec.office.reason}`] : [], ...rec.office.changes, "The caregiver and client did not sign this corrected version. The original signed timesheet is unchanged and stays on file.", ""] : [],
+          ...rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...rec.office.reason ? [`Reason: ${rec.office.reason}`] : [], ...rec.office.changes, ...rec.entered ? [] : ["The signatures on the PDF are from the original timesheet. The caregiver and client did not sign this corrected version. The original is unchanged and stays on file."], ""] : [],
           ...con.length ? ["CONCERN REPORTED:", ...con.map((i) => `${nm(i)}: ${data.days[i].concerns.join(", ")}. ${data.days[i].concernText.trim()}`), ""] : [],
           `Client: ${data.client.trim()}`,
           `HHA / Caregiver: ${data.caregiver.trim()}`,
@@ -539,7 +532,7 @@ var require_sheet = __commonJS({
           `Submission ID: ${rec.no}`,
           `Submitted: ${fmtStamp(rec.submittedAt)}`,
           "",
-          `The completed timesheet, with tasks${rec.entered || rec.office ? "" : " and signatures"}, is attached as a PDF. The same PDF is filed in the client’s folder in the Office Administrator Portal.`
+          `The completed timesheet, with tasks${rec.entered ? "" : " and signatures"}, is attached as a PDF. The same PDF is filed in the client’s folder in the Office Administrator Portal.`
         ].join("\n");
       };
       const csv = (rows) => {
@@ -705,7 +698,7 @@ var require_pdf = __commonJS({
           } else doc.strokeColor("#6b7484").stroke();
         };
         const box = (y1, y2, x2) => doc.roundedRect(L, y1, (x2 || R) - L, y2 - y1, 5).lineWidth(1.3).strokeColor(INK).stroke();
-        const signer = (s) => !s ? rec.unsigned ? "" : "Not signed" : `${s.by}${s.role === "representative" ? " (authorized representative)" : ""}`, RED = "#9a1c13";
+        const signer = (s) => !s ? "Not signed" : `${s.by}${s.role === "representative" ? " (authorized representative)" : ""}`, RED = "#9a1c13";
         const typedIn = rec.entered, officeNote = (yy) => {
           const why = typedIn.reason || "", h = why ? 24 : 15;
           doc.roundedRect(L, yy, W, h, 4).lineWidth(1).strokeColor(RED).stroke();
@@ -785,7 +778,7 @@ var require_pdf = __commonJS({
         };
         line("HHA / Caregiver name", data.caregiver, L, 104, 312);
         line("Client name", data.client, 324, 104, R);
-        fit(`${weekly ? "Week" : "Service date"}: ${S.datesText(type, data)}${rec.version > 1 && !rec.unsigned ? `     Revised version ${rec.version}` : ""}`, L, 123, W, false, 8.4);
+        fit(`${weekly ? "Week" : "Service date"}: ${S.datesText(type, data)}${rec.version > 1 && !rec.corrected ? `     Revised version ${rec.version}` : ""}`, L, 123, W, false, 8.4);
         y = 138;
         if (weekly) {
           const X = [L, 98, 152, 250, 312, 444, R], hh = 17, lh = (i) => data.days[i].shifts.length > 2 ? 7.3 : 8.4, rh = (i) => Math.max(25, 4 + lh(i) * data.days[i].shifts.length), top = y - 4, stamp = (v) => {
@@ -830,7 +823,7 @@ var require_pdf = __commonJS({
           text("Weekly total", L, y + 3.5, X[3] - L - 8, { align: "right" });
           fit(S.totalText(S.totalMin(type, data)), X[3] + 6, y + 3.5, R - X[3] - 12, true, 9.4);
           y += 22;
-          const ty = y, H2 = W / 2, halves = [[0, 1, 4], [2, 3, 5]], base = typedIn ? 703 : 731, room = base - ty, long = need(6.6), kh = Math.min(12.4, Math.max(8.4, (room - 16 - 9 - Math.max(58, 46 + long)) / 14)), tb = ty + 16 + 14 * kh, cw = 14.5, z = Math.min(7.8, kh * 0.66), k8 = Math.min(1, (kh - 1.6) / 8);
+          const ty = y, H2 = W / 2, halves = [[0, 1, 4], [2, 3, 5]], base = typedIn ? 703 : rec.line ? 720 : 731, room = base - ty, long = need(6.6), kh = Math.min(12.4, Math.max(8.4, (room - 16 - 9 - Math.max(58, 46 + long)) / 14)), tb = ty + 16 + 14 * kh, cw = 14.5, z = Math.min(7.8, kh * 0.66), k8 = Math.min(1, (kh - 1.6) / 8);
           doc.save().roundedRect(L, ty, W, tb - ty, 5).clip().rect(L, ty, W, 16).fill(TINT).restore();
           halves.forEach((gs, side) => {
             const x0 = L + side * H2, x1 = x0 + H2, tx = (i) => x1 - 7 * cw + i * cw;
@@ -887,6 +880,10 @@ var require_pdf = __commonJS({
             fit("Signed electronically", x + sw * 0.45, y + sh - 11, sw * 0.55 - 8, false, 6.8, { align: "right" }, "#4a5160");
           });
           y += sh + 4;
+          if (rec.line) {
+            fit(rec.line, L, y - 1, W, false, 7.6, { align: "center" });
+            y += 11;
+          }
           if (typedIn) {
             officeNote(y - 1);
             y += 27;
@@ -942,7 +939,7 @@ var require_pdf = __commonJS({
           }
           box(ty, ym + 2);
           y = ym + 6;
-          const room = 776 - y - (typedIn ? 93 : 67), sg = need(7) > room - 128 ? 84 : 128;
+          const room = 776 - y - (typedIn ? 93 : rec.line ? 78 : 67), sg = need(7) > room - 128 ? 84 : 128;
           y = notesBox(y, 36, room - sg) + 6;
           const half = (W - 14) / 2;
           [["HHA / Caregiver signature", data.cgSig, d.cgSig], ["Client signature", data.clSig, d.clSig]].forEach(([n, s, on1], k) => {
@@ -959,6 +956,10 @@ var require_pdf = __commonJS({
             }
           });
           y += sg + 10;
+          if (rec.line) {
+            fit(rec.line, L, y - 5, W, false, 8, { align: "center" });
+            y += 9;
+          }
           if (typedIn) {
             officeNote(y - 4);
             y += 26;
