@@ -261,10 +261,10 @@
   // The period to work on: the one after the last finished payroll, or the last one that has ended when there is no history yet.
   const payOpen = (done, nowMs) => (done.length ? addDays([...done].sort().pop(), 14) : addDays(payStart(local(nowMs).date), -14));
   // Only approved timesheets count, each once, on the service date the shift began. If one caregiver has the same hours on two timesheets, those hours count once.
-  const payroll = (start, list, people, draft, nowMs) => {
+  const payroll = (start, list, people, draft, nowMs, gone = new Set()) => {
     const by = new Map(), wk = [start, addDays(start, 7)], end = addDays(start, 13), day = x => local(x[0]).date, rows0 = (draft && draft.rows) || {};
     list.filter(r => r.status !== 'replaced' && r.start <= end && r.end >= start).forEach(r => { const k = nameKey(r.caregiver); by.set(k, [...(by.get(k) || []), r]); });
-    const rows = people.map(c => {
+    const all = people.map(c => {
       const mine = by.get(nameKey(c.name)) || [], d = rows0[c.id] || {}, weeks = wk.map((w, n) => {
         const last = addDays(w, 6), inW = r => r.spans.filter(x => day(x) >= w && day(x) <= last), sheets = mine.filter(r => inW(r).length), ok = sheets.filter(r => r.status === 'approved'), wait = sheets.filter(r => r.status !== 'approved');
         const typed = d['w' + (n + 1)] || null;
@@ -275,36 +275,40 @@
       const like = people.find(p => p.id !== c.id && similar(p.name, c.name));
       return { id: c.id, name: c.name, weeks, total: weeks[0].minutes + weeks[1].minutes, notes: d.notes || '', same, like: like ? like.name : '', sheets: mine.filter(r => r.status === 'approved').map(r => r.no) };
     });
-    const tot = f => rows.reduce((n, r) => n + f(r), 0), live2 = [...by.values()].flat().filter(r => r.spans.some(x => day(x) >= start && day(x) <= end));
-    return { start, end, mid: wk[1], rows, week1: tot(r => r.weeks[0].minutes), week2: tot(r => r.weeks[1].minutes), total: tot(r => r.total), approved: live2.filter(r => r.status === 'approved').length, pending: live2.filter(r => r.status !== 'approved').map(r => r.id), missing: tot(r => r.weeks.filter(w => w.missing).length), over: nowMs >= moment(addDays(end, 1), '00:00') };
+    // A name the office took off stays off, also in later periods, until that caregiver has a timesheet or typed hours again.
+    const off = r => { const d = rows0[r.id] || {}; return d.off !== undefined ? d.off : gone.has(r.id) && r.weeks.every(w => w.none && !w.typed); }, rows = all.filter(r => !off(r)), removed = all.filter(off).map(r => ({ id: r.id, name: r.name, minutes: r.total })), names = new Set(rows.map(r => nameKey(r.name)));
+    const tot = f => rows.reduce((n, r) => n + f(r), 0), live2 = [...by.values()].flat().filter(r => names.has(nameKey(r.caregiver)) && r.spans.some(x => day(x) >= start && day(x) <= end));
+    return { start, end, mid: wk[1], rows, removed, week1: tot(r => r.weeks[0].minutes), week2: tot(r => r.weeks[1].minutes), total: tot(r => r.total), approved: live2.filter(r => r.status === 'approved').length, pending: live2.filter(r => r.status !== 'approved').map(r => r.id), missing: tot(r => r.weeks.filter(w => w.missing).length), over: nowMs >= moment(addDays(end, 1), '00:00') };
   };
   // Hours that changed on the timesheets after a payroll was saved. The saved payroll never changes, so the office has to settle these by hand.
   const payLate = (done, list, people, seen, nowMs) => done.flatMap(h => { const now2 = payroll(h.start, list, people, null, nowMs), was = new Map(h.rows.map(r => [r.id, r])); return now2.rows.flatMap(r => { const o = was.get(r.id), a = o ? o.weeks[0].auto + o.weeks[1].auto : 0, b = r.weeks[0].auto + r.weeks[1].auto, key = `${h.start}|${r.id}|${b}`; return a === b || seen.includes(key) ? [] : [{ key, start: h.start, end: h.end, name: r.name, was: a, now: b }]; }); });
+  // Who is off the payroll before the period that begins on `start`: finished payrolls and open drafts, oldest first.
+  const payGone = (start, done, open) => { const out = new Set(), l = [...done.map(h => [h.start, h.rows.map(r => r.id), (h.removed || []).map(r => r.id)]), ...open.map(([s2, d]) => [s2, Object.keys(d.rows || {}).filter(k => d.rows[k].off === false), Object.keys(d.rows || {}).filter(k => d.rows[k].off)])].filter(x => x[0] < start).sort((a, b) => (a[0] < b[0] ? -1 : 1)); l.forEach(([, on, off]) => { on.forEach(k => out.delete(k)); off.forEach(k => out.add(k)); }); return out; };
   // One change to the open payroll. Returns the new draft, or a message saying what is wrong.
   const payEdit = (draft, b, people, by, iso) => {
     const d = { rows: {}, seen: [], ...JSON.parse(JSON.stringify(draft || {})) }; if (b.seen !== undefined) { if (!/^[\w|-]{1,80}$/.test(b.seen)) return 'Not found'; if (!d.seen.includes(b.seen)) d.seen.push(b.seen); return d; }
-    if (!people.some(c => c.id === b.id)) return 'Caregiver not found'; const r = d.rows[b.id] = d.rows[b.id] || {};
+    if (!people.some(c => c.id === b.id)) return 'Caregiver not found'; if (typeof b.off === 'boolean') { d.rows[b.id] = { off: b.off }; return d; } const r = d.rows[b.id] = d.rows[b.id] || {};
     for (const k of ['w1', 'w2']) if (b[k] !== undefined) { if (b[k] === null) delete r[k]; else if (Number.isInteger(b[k]) && b[k] >= 0 && b[k] <= 168 * 60) r[k] = { minutes: b[k], by, at: iso }; else return 'Enter hours like 20:30 or 20.5'; }
     if (b.notes !== undefined) r.notes = str(b.notes, 500); return d;
   };
   const payBrief = h => ({ start: h.start, end: h.end, total: h.total, people: h.rows.filter(r => r.total).length, by: h.by, at: h.at });
-  // What goes on paper. A corrected version shows the original signatures and one plain line saying so, because nobody signed the corrected entries. It names no one and gives no time or reason.
-  const ORIGINALS = 'Signatures are from the original timesheet, before the correction.';
-  const asPrinted = rec => (rec.office ? { ...rec, office: null, corrected: true, line: rec.data.cgSig || rec.data.clSig ? ORIGINALS : '' } : rec);
+  // The PDF of a timesheet the office corrected is always the original one, exactly as signed. The corrected hours stay in the portal and payroll.
+  // When corrected entries are shown on screen as a page, the signature places are empty, because nobody signed those entries.
+  const unsigned = data => { const d = JSON.parse(JSON.stringify(data)); for (const x of [d, ...d.days]) { delete x.cgSig; delete x.clSig; } return d; };
   const revised = rec => (rec.version > 1 ? ` – Revised version ${rec.version}` : '');
   const subject = rec => `Hayer Home Healthcare – ${kind(rec)} Timesheet – ${rec.data.client.trim()} – ${rec.data.caregiver.trim()} – ${datesText(rec.type, rec.data)}${revised(rec)}`;
-  const fileName = rec => { const c = v => v.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim(); const us = d => `${d.slice(5, 7)}-${d.slice(8)}-${d.slice(0, 4)}`; if (rec.type === 'weekly') return `${c(rec.data.caregiver)} – Week ${us(rec.data.start)} to ${us(rec.data.end)}${revised(rec)}.pdf`; return `${c(rec.data.client)} – ${c(rec.data.caregiver)} – ${kind(rec)} – ${us(rec.data.start)}${revised(rec)}.pdf`; };
+  const fileName = rec => { const c = v => v.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim(); const us = d => `${d.slice(5, 7)}-${d.slice(8)}-${d.slice(0, 4)}`; if (rec.type === 'weekly') return `${c(rec.data.caregiver)} – Week ${us(rec.data.start)} to ${us(rec.data.end)}.pdf`; return `${c(rec.data.client)} – ${c(rec.data.caregiver)} – ${kind(rec)} – ${us(rec.data.start)}.pdf`; };
   const emailText = rec => {
     const { type, data } = rec, con = worked(data).filter(i => data.days[i].concerns.length), nm = i => `${slotName(type, data, i)} ${fmtUS(dateOf(type, data, i))}`;
-    return [...(rec.entered ? [`ENTERED BY THE OFFICE: ${rec.entered.by}, ${fmtStamp(rec.entered.at)}`, `Reason: ${rec.entered.reason}`, 'Not signed electronically by the caregiver or the client.', ''] : []), ...(rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...(rec.office.reason ? [`Reason: ${rec.office.reason}`] : []), ...rec.office.changes, ...(rec.entered ? [] : ['The signatures on the PDF are from the original timesheet. The caregiver and client did not sign this corrected version. The original is unchanged and stays on file.']), ''] : []), ...(con.length ? ['CONCERN REPORTED:', ...con.map(i => `${nm(i)}: ${data.days[i].concerns.join(', ')}. ${data.days[i].concernText.trim()}`), ''] : []),
+    return [...(rec.entered ? [`ENTERED BY THE OFFICE: ${rec.entered.by}, ${fmtStamp(rec.entered.at)}`, `Reason: ${rec.entered.reason}`, 'Not signed electronically by the caregiver or the client.', ''] : []), ...(rec.office ? [`CORRECTED BY THE OFFICE: ${rec.office.by}, ${fmtStamp(rec.office.at)}`, ...(rec.office.reason ? [`Reason: ${rec.office.reason}`] : []), ...rec.office.changes, ...(rec.entered ? [] : ['The corrected hours below are for the office and payroll. The attached PDF is the original timesheet, exactly as the caregiver and client signed it.']), ''] : []), ...(con.length ? ['CONCERN REPORTED:', ...con.map(i => `${nm(i)}: ${data.days[i].concerns.join(', ')}. ${data.days[i].concernText.trim()}`), ''] : []),
       `Client: ${data.client.trim()}`, `HHA / Caregiver: ${data.caregiver.trim()}`, `${type === 'weekly' ? 'Week' : 'Service date'}: ${datesText(type, data)}`, '',
       ...worked(data).map(i => `${nm(i)}: ${data.days[i].shifts.map(shiftText).join(', ')}, ${dur(dayMin(type, data, i))}`), `Total: ${totalText(totalMin(type, data))}`, '',
-      `Submission ID: ${rec.no}`, `Submitted: ${fmtStamp(rec.submittedAt)}`, '', `The completed timesheet, with tasks${rec.entered ? '' : ' and signatures'}, is attached as a PDF. The same PDF is filed in the client’s folder in the Office Administrator Portal.`].join('\n');
+      `Submission ID: ${rec.no}`, `Submitted: ${fmtStamp(rec.submittedAt)}`, '', `${rec.office && !rec.entered ? 'The original signed timesheet' : `The completed timesheet, with tasks${rec.entered ? '' : ' and signatures'},`} is attached as a PDF. The same PDF is filed in the client’s folder in the Office Administrator Portal.`].join('\n');
   };
   const csv = rows => { const c = v => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
     return '\ufeff' + [['Submission ID', 'Version', 'Type', 'Client', 'HHA / Caregiver', 'Start date', 'End date', 'Days worked', 'Hours', 'Minutes', 'Submitted', 'Status', 'Email'], ...rows.map(r => [r.no, r.version, r.type === 'weekly' ? 'Weekly' : 'Daily', r.client, r.caregiver, fmtUS(r.start), fmtUS(r.end), r.days.length, dec(r.minutes), r.minutes, fmtStamp(r.submittedAt), r.status, r.mail && r.mail.status])].map(r => r.map(c).join(',')).join('\r\n'); };
 
   return { TZ, DAYS, GROUPS, TASK_IDS, TASK_NAME, CONCERNS, NOTICES, STATEMENT, MAX, addDays, weekday, weekOf, isDate, local, moment, fmtDate, fmtUS, fmtTime, fmtStamp,
-    empty, emptyDay, dateOf, slots, slotName, dayName, shiftMin, dayMin, worked, totalMin, dur, dec, totalText, spans, overlap, ended, late, datesText, shiftText, dayKey, dropStale, inkBox, inkPath, clean, finalData, altered, asPrinted, officeFix, officeEntry, officeProblems, payStart, isPay, hm, typedHours, payOpen, payroll, payLate, payEdit, payBrief, clash, clashText, changes, dayProblems, headProblems, problems, hasConcern,
+    empty, emptyDay, dateOf, slots, slotName, dayName, shiftMin, dayMin, worked, totalMin, dur, dec, totalText, spans, overlap, ended, late, datesText, shiftText, dayKey, dropStale, inkBox, inkPath, clean, finalData, altered, unsigned, officeFix, officeEntry, officeProblems, payStart, isPay, hm, typedHours, payOpen, payroll, payLate, payGone, payEdit, payBrief, clash, clashText, changes, dayProblems, headProblems, problems, hasConcern,
     weekText, nameKey, similar, fullName, flagOverlaps, tracker, said, oneDay, noteLines, signedAt, dayBreak, summary, listed, subject, fileName, emailText, csv };
 });
