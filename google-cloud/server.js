@@ -1520,6 +1520,7 @@ If nobody in the office asked for this, ignore this email. Nothing has changed.`
         const list = await records();
         return {
           now: now(),
+          can: 1,
           pulse: mark,
           office: cfg.officeEmail,
           prefs: await mail.prefs(),
