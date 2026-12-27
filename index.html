@@ -360,6 +360,9 @@ footer{background:linear-gradient(180deg,#a8d2ff 0,#dcedff 90px,#eef7ff 45%,#cfe
 .fbot::before{content:'';position:absolute;z-index:-1;bottom:calc(100% - 1px);left:50%;width:100vw;height:84px;transform:translateX(-50%);background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2000 90' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%232f8df5'/%3E%3Cstop offset='.5' stop-color='%236db4ff'/%3E%3Cstop offset='1' stop-color='%231d6fe8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 34C260 70 460 8 760 26S1280 74 1560 40 1860 14 2000 22V90H0Z' fill='url(%23g)' opacity='.45'/%3E%3Cpath d='M0 62C300 84 560 34 860 48S1420 86 1660 62 1880 40 2000 46V90H0Z' fill='url(%23g)' opacity='.8'/%3E%3Cpath d='M0 80C340 92 620 62 940 70S1500 92 2000 66V90H0Z' fill='%231b3fae'/%3E%3C/svg%3E") center/max(100%,900px) 100% no-repeat}
 .flogo img{height:66px;width:auto;display:block}
 
+@media(max-width:1015px){.fg input,.fg select,.fg textarea{font-size:16px}}
+.hp{position:absolute!important;left:-9999px;width:1px;height:1px;opacity:0}
+
 /* FLOAT BUTTON */
 .fcall{position:fixed;bottom:22px;right:22px;background:var(--g-btn);color:#fff;border-radius:50px;padding:11px 20px;font-weight:700;font-size:.85rem;box-shadow:0 6px 24px rgba(46,134,222,.38);display:flex;align-items:center;gap:7px;z-index:600;transition:all .2s;font-family:'Poppins',sans-serif;text-decoration:none}
 .fcall:hover{opacity:.92;transform:translateY(-2px)}
@@ -751,7 +754,7 @@ footer{background:linear-gradient(180deg,#a8d2ff 0,#dcedff 90px,#eef7ff 45%,#cfe
           <div class="fg"><label>ZIP Code</label><input type="text" name="ZIP_Code" placeholder="44118"/></div>
           <div class="fg"><label>I'm seeking care for</label><select><option value="">Select an option</option><option>Myself</option><option>Parent</option><option>Spouse/Partner</option><option>Friend</option><option>Client/Referral</option><option>Other</option></select></div>
           <div class="fg full"><label>Message</label><textarea placeholder="Tell us about your needs..."></textarea></div>
-          <div class="fg full"><button class="btn btn-g" style="width:100%;justify-content:center" onclick="sub(event,'care')">Submit Request</button></div>
+          <input class="hp" type="text" name="company_site" tabindex="-1" autocomplete="off" aria-hidden="true"/><div class="fg full"><button class="btn btn-g" style="width:100%;justify-content:center" onclick="sub(event,'care')">Submit Request</button></div>
         </div>
         <div class="tcon" id="tc-j1">
           <div class="fg"><label>First Name</label><input type="text" name="jfn" placeholder="Jane"/></div>
@@ -760,7 +763,7 @@ footer{background:linear-gradient(180deg,#a8d2ff 0,#dcedff 90px,#eef7ff 45%,#cfe
           <div class="fg"><label>Email</label><input type="email" name="jem" placeholder="jane@email.com"/></div>
           <div class="fg"><label>ZIP Code</label><input type="text" name="jzp" placeholder="44118"/></div>
           <div class="fg"><label>Position Applying For</label><select name="jpo"><option value="">Select a position</option><option>Registered Nurse</option><option>Home Health Aide</option><option>Caregiver</option><option>Other</option></select></div>
-          <div class="fg full"><button class="btn btn-pur" style="width:100%;justify-content:center" onclick="sub(event,'job')">Submit Request</button></div>
+          <input class="hp" type="text" name="company_site" tabindex="-1" autocomplete="off" aria-hidden="true"/><div class="fg full"><button class="btn btn-pur" style="width:100%;justify-content:center" onclick="sub(event,'job')">Submit Request</button></div>
         </div>
       </div>
     </div>
@@ -1077,7 +1080,7 @@ footer{background:linear-gradient(180deg,#a8d2ff 0,#dcedff 90px,#eef7ff 45%,#cfe
         <div class="fg"><label>ZIP Code</label><input type="text" name="ZIP_Code" placeholder="44118"/></div>
         <div class="fg"><label>Service Needed</label><select><option value="">Select a service</option><option>Personal Care</option><option>Companion Care</option><option>Homemaker Services</option><option>24-Hour Care</option><option>Skilled Nursing</option><option>Not Sure</option></select></div>
         <div class="fg full"><label>Message</label><textarea placeholder="Tell us how we can help..."></textarea></div>
-        <div class="fg full"><button class="btn btn-g" style="width:100%;justify-content:center" onclick="sub(event,'care')">Request Free Assessment</button></div>
+        <input class="hp" type="text" name="company_site" tabindex="-1" autocomplete="off" aria-hidden="true"/><div class="fg full"><button class="btn btn-g" style="width:100%;justify-content:center" onclick="sub(event,'care')">Request Free Assessment</button></div>
       </div>
       <div class="tcon" id="tc-j2">
         <div class="fg"><label>First Name</label><input type="text" name="First_Name" placeholder="Jane"/></div>
@@ -1086,7 +1089,7 @@ footer{background:linear-gradient(180deg,#a8d2ff 0,#dcedff 90px,#eef7ff 45%,#cfe
         <div class="fg"><label>Email</label><input type="email" name="Email" placeholder="jane@email.com"/></div>
         <div class="fg"><label>ZIP Code</label><input type="text" name="ZIP_Code" placeholder="44118"/></div>
         <div class="fg"><label>Position Applying For</label><select><option value="">Select position</option><option>Registered Nurse</option><option>Home Health Aide</option><option>Care Coordinator</option><option>Caregiver</option><option>Other</option></select></div>
-        <div class="fg full"><button class="btn btn-pur" style="width:100%;justify-content:center" onclick="sub(event,'job')">Submit Application</button></div>
+        <input class="hp" type="text" name="company_site" tabindex="-1" autocomplete="off" aria-hidden="true"/><div class="fg full"><button class="btn btn-pur" style="width:100%;justify-content:center" onclick="sub(event,'job')">Submit Application</button></div>
       </div>
     </div>
   </div>
@@ -1473,51 +1476,32 @@ function sub(e, type){
 
   var ts = new Date().toLocaleString('en-US', {timeZone: 'America/New_York'});
 
-  // ── LAYER 1: Netlify Forms (server-side) ─────────────────────────────────
-  var nfd = new URLSearchParams();
-  nfd.append('form-name', netlifyFormName);
-  nfd.append('Form Type', label);
-  nfd.append('Submission Time', ts);
-  nfd.append('Source', 'hayerhhc.com');
-  Object.keys(fields).forEach(function(k){ nfd.append(k, fields[k]); });
-
-  fetch('/', {
+  // Sent to Hayer's own private system on Google Cloud, which saves it and emails it to the office.
+  var get = function(sel){ var el = con && con.querySelector(sel); return el ? el.value.trim() : ''; };
+  var sel = con && con.querySelector('select'), forWhom = !!sel && /care for/i.test((sel.previousElementSibling || {}).textContent || ''); // the Home form asks who the care is for, the Contact form asks which service
+  var stop = window.AbortController ? new AbortController() : null;
+  var timer = setTimeout(function(){ if(stop) stop.abort(); }, 45000);
+  fetch('https://hayer-timesheets-659612226883.us-central1.run.app/timesheets/api/message', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: nfd.toString()
-  }).then(function(){
-    tryFormSubmit(fields, label, ts, lines, btn, type, orig, con);
+    headers: { 'Content-Type': 'application/json', 'X-Hayer': '1' },
+    signal: stop ? stop.signal : undefined,
+    body: JSON.stringify({
+      kind: type === 'care' ? 'care' : 'job',
+      first: get('[name="First_Name"],[name="jfn"]'), last: get('[name="Last_Name"],[name="jln"]'),
+      phone: get('[type="tel"]'), email: get('[type="email"]'), zip: get('[name="ZIP_Code"],[name="jzp"]'),
+      choice: forWhom ? '' : get('select'), who: forWhom ? get('select') : '', message: get('textarea'), extra: get('.hp')
+    })
+  }).then(function(r){ return r.json().then(function(j){ return { ok: r.ok && j.ok === true, why: r.status === 400 || r.status === 429 ? j.message : '' }; }); }).then(function(a){
+    clearTimeout(timer);
+    if(a.ok) showFormSuccess(btn, type, orig, con); else showFormFailed(lines, label, btn, orig, con, a.why);
   }).catch(function(){
-    tryFormSubmit(fields, label, ts, lines, btn, type, orig, con);
-  });
-}
-
-function tryFormSubmit(fields, label, ts, lines, btn, type, orig, con){
-  // ── LAYER 2: FormSubmit.co → info@hayerhhc.com ───────────────
-  var fd = new FormData();
-  fd.append('_subject', label + ' — Hayer Home Healthcare');
-  fd.append('_captcha', 'false');
-  fd.append('_template', 'table');
-  fd.append('_replyto', fields['Email'] || fields['email'] || '');
-  fd.append('_autoresponse', 'Thank you for contacting Hayer Home Healthcare! We received your message and will be in touch within 24 hours. For urgent care needs call (216) 290-6800.');
-  fd.append('Form Type', label);
-  fd.append('Submission Time', ts);
-  fd.append('Source', 'hayerhhc.com');
-  Object.keys(fields).forEach(function(k){ fd.append(k, fields[k]); });
-
-  fetch('https://formsubmit.co/ajax/info@hayerhhc.com', {
-    method: 'POST',
-    headers: { 'Accept': 'application/json' },
-    body: fd
-  }).then(function(r){ return r.json().then(function(j){ return r.ok && String(j.success) === 'true'; }); }).then(function(sent){
-    if(sent) showFormSuccess(btn, type, orig, con); else showFormFailed(lines, label, btn, orig, con);
-  }).catch(function(){
+    clearTimeout(timer);
     showFormFailed(lines, label, btn, orig, con);
   });
 }
 
 // The email service did not confirm delivery: say so, keep what was typed, and offer the phone and email.
-function showFormFailed(lines, label, btn, orig, con){
+function showFormFailed(lines, label, btn, orig, con, why){
   btn.textContent = orig;
   btn.disabled = false;
   btn.style.opacity = '1';
@@ -1530,6 +1514,7 @@ function showFormFailed(lines, label, btn, orig, con){
   d.style.cssText = 'grid-column:1/-1;background:#fff0f0;border:1px solid #f5c6cb;color:#8f1d14;border-radius:8px;padding:12px 14px;font-size:.88rem;font-weight:600';
   d.innerHTML = 'Your message was not sent. Please call <a href="tel:2162906800" style="text-decoration:underline">(216) 290-6800</a>, or <a style="text-decoration:underline">email it to info@hayerhhc.com</a>. What you typed is still here, so you can also try again.';
   d.querySelectorAll('a')[1].href = 'mailto:info@hayerhhc.com?subject=' + encodeURIComponent(label + ' \u2014 Hayer Home Healthcare') + '&body=' + encodeURIComponent(lines.join('\n'));
+  if(why) d.insertBefore(document.createTextNode(why.replace(/\.?$/, '. ')), d.firstChild);
   con.appendChild(d);
   d.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
